@@ -10,11 +10,11 @@ Stadiæ is a graphical front-end for authoring PlantUML state diagrams of functi
 
 Three top-level goals shaped the design:
 
-**Single-file deployment.** The entire application is one HTML file, no build step, no dependencies beyond a modern browser and network access to a PlantUML server. This rules out bundlers, frameworks, and module systems; it also rules out anything that requires a backend. The trade-off is self-imposed: it makes hosting and distribution trivial, at the cost of keeping everything hand-written. One narrow exception exists: the specification exporter lazy-loads the `docx` library from unpkg.com on first use — still no build step, still no runtime backend, but users who export need network access to unpkg as well as to the PlantUML server.
+**Single-file deployment.** The entire application is one HTML file, no build step, no dependencies beyond a modern browser. Even the PlantUML engine travels inside the file (§6.5), so rendering needs no server and no network. This rules out bundlers, frameworks, and module systems; it also rules out anything that requires a backend. The trade-off is self-imposed: it makes hosting and distribution trivial, at the cost of keeping everything hand-written. One narrow exception exists: the specification exporter lazy-loads the `docx` library from unpkg.com on first use — still no build step, still no runtime backend, but users who export to `.docx` need network access to unpkg.
 
-**Separation of model and presentation.** The editor maintains an in-memory model of the diagram. Any operation that mutates the model re-emits a PlantUML source string from scratch, sends it to a PlantUML server, and displays the returned PNG. The PlantUML source is a pure function of the model (plus a selection highlight overlay). This keeps the rendering pipeline simple and predictable.
+**Separation of model and presentation.** The editor maintains an in-memory model of the diagram. Any operation that mutates the model re-emits a PlantUML source string from scratch, hands it to the embedded PlantUML engine (§6.5), and displays the resulting image. The PlantUML source is a pure function of the model (plus a selection highlight overlay). This keeps the rendering pipeline simple and predictable.
 
-**Graphical selection on a server-rendered bitmap.** The editor doesn't render the diagram itself; a remote server does, and the client only receives a PNG. The user nevertheless needs to click on states, choice-points, and transitions directly in the rendered image. This is solved with a secondary "selection mask" rendering — see §7.
+**Graphical selection on a rendered image.** The editor doesn't lay out or draw the diagram itself; PlantUML does, and the editor only receives a finished picture. The user nevertheless needs to click on states, choice-points, and transitions directly in the rendered image. This is solved with a secondary "selection mask" rendering — see §7.
 
 ---
 
@@ -326,11 +326,11 @@ By contrast, state and choice-point names are unique only *within* their compone
 
 ### 4.3 Component lifecycle
 
-Four operations manipulate the components array. All flow through a single dialog `openComponentDialog(existing)` for the create/edit cases — same shape as `openStateDialog`, with a Name field validated by `isValidIdentifier` + `isUniqueComponentName`, and an optional Display name field for free-text labelling on the canvas.
+Four operations manipulate the components array. All flow through a single dialog `openComponentDialog(existing)` for the create/edit cases — same shape as `openStateDialog`, with a Name field validated by `isValidIdentifier` + `isUniqueDeviceEntityName` (components and handlers share one device-wide namespace, and neither may take the device's own name, which the diagram uses as the identifier of the device frame), and an optional Display name field for free-text labelling on the canvas.
 
 - **Add** (`addComponent` → `openComponentDialog(null)`): prompts for name + display name, validates, appends via `makeEmptyComponent`, switches to it, pushes history. New components get a unique identifier `name`; the optional `displayName` is rendered on the canvas via `componentDisplayLabel(c)`.
 - **Rename** (`renameComponent(idx)` → `openComponentDialog(existing)`): the same dialog with both fields pre-filled. On OK with a changed `name`, the cascade helper `onComponentRenamed` updates every entry in `Model.connections` whose `component` field referenced the old name. Selection keys keyed by component name (`Selection.components`, `Selection.connections`) are also re-keyed in place so a rename doesn't drop the user's selection. The `Component → Change name…` menu action opens the same dialog for the active component.
-- **Delete** (`deleteSelectedComponent` and friends): triggered by clicking the Components list's `−` button (per-list scope), or via the global Delete keyboard shortcut when the selection narrows to deletable items only. Confirmation dialog quotes the display label, not the identifier (more readable). Removes the component, adjusts `activeComponentIndex` so the UI stays on a valid component, and calls `onComponentDeleted` to prune any matching connections. Deletion is blocked when only one component remains — the file must always have at least one. The global `actionDelete` short-circuits to the per-component flow when the selection contains exactly one component and nothing else, since deleting a whole state machine warrants its own confirm-first handling distinct from the bulk-delete path used for states and transitions.
+- **Delete** (`deleteSelectedComponent` and friends): triggered by clicking the Components list's `−` button (per-list scope), or via the global Delete keyboard shortcut when the selection narrows to deletable items only. Confirmation dialog quotes the display label, not the identifier (more readable); with several components selected, one dialog names them all. Nothing is touched until the user confirms. Removes the component(s), re-resolves `activeComponentIndex` by name so the view stays on the component the user was looking at (or moves to a surviving one), and calls `onComponentDeleted` to prune any matching connections and handler-calls. A selection that would remove every component is refused — the file must always have at least one. The global `actionDelete` short-circuits to the per-component flow when the selection contains exactly one component and nothing else, since deleting a whole state machine warrants its own confirm-first handling distinct from the bulk-delete path used for states and transitions.
 - **Switch** (`switchToComponent`): sets `activeComponentIndex`, sets `Model.activeView` to `"component"`, clears selection, triggers a refresh.
 
 All four push a history snapshot before mutating so undo correctly restores component order, names, display names, and the active-component pointer. Component-name uniqueness is essential because mask-id keys (`"comp:" + name`) and connection-cascade lookups all assume it; the validator at every entry point keeps the invariant holding.
@@ -361,7 +361,7 @@ refresh()
   └── (re-render if the visual fingerprint changed)
 ```
 
-`scheduleRender` uses a 150ms debounce so rapid list-click selection doesn't trigger a server round-trip per keystroke. A canvas re-render is the only step that involves network I/O — so to save round-trips, `refresh` computes a "visual fingerprint" (a string covering everything that affects what's painted: full model, the active view, the active component index, every selection set) and only calls `scheduleRender` when that fingerprint changed.
+`scheduleRender` uses a 150ms debounce so rapid list-click selection doesn't trigger a render per keystroke. A canvas re-render is the most expensive step of a refresh — two PlantUML renders — so to avoid needless ones, `refresh` computes a "visual fingerprint" (a string covering everything that affects what's painted: full model, the active view, the active component index, every selection set) and only calls `scheduleRender` when that fingerprint changed.
 
 ---
 
@@ -372,13 +372,10 @@ refresh()
 - `"visible"` (default): the user-facing diagram, with red styling for selected elements if `opts.withSelection` is true. Includes the `<style>` block that makes choice-points render as white rectangles.
 - `"mask"`: the selection-mask diagram, covered in §7. Selection highlighting is not applied; instead every element gets a unique fill color generated by `opts.idAssigner`.
 
-A third option `opts.includeSalt` (default `true`) controls whether a per-render salt comment is written near the top of the source. Rendering calls leave it on to guarantee server-cache uniqueness (see §7.8); export calls turn it off to keep downloaded `.puml` files clean.
-
 The generator emits sections in this order, matching the reference PlantUML conventions:
 
 ```
 @startuml
-' mode: visible render: …       (per-render salt, rendering only)
 '== Formatting ==          hide empty description, font sizes, <style> (visible only)
 '== Default interfaces ==  Timer, Logical
 '== Default messages ==    Timeout, Yes, No
@@ -460,9 +457,26 @@ Spec rendering. For the global wildcard, both Interface and Message cells render
 
 ---
 
+### 6.5 The embedded PlantUML engine
+
+Diagrams are rendered inside the browser; there is no server and no network involved. Everything that needs a rendered diagram goes through a small set of functions:
+
+- `renderPlantUMLSVG(source)` returns SVG markup. Used by the canvas (§7), the bridge's `get_diagram`, the SVG export, the print window and the HTML specification.
+- `renderPlantUMLPNG(source, scale)` returns `{png, width, height}`. Used by the PNG export; `renderDiagramPNGForDocx` uses the same rasteriser for the 2x images in the `.docx`.
+
+**The engine.** It is `@plantuml/core`, the official PlantUML build compiled to JavaScript with TeaVM, together with Viz.js (Graphviz compiled to WebAssembly) for the layout. Both are MIT-licensed. To keep the single-file promise they are stored inside `stadiae.html`: two inert `<script type="application/octet-stream">` blocks at the very end of the document (`#plantuml-viz-gz`, `#plantuml-engine-gz`) hold `viz-global.js` and `plantuml.js`, each gzipped and base64-encoded, wrapped at 1024 characters per line. The licence notices sit in an HTML comment above them. `update_plantuml_engine.mjs` generates the whole block between the `BEGIN`/`END` markers; it is the only way the block should change, and it is not a build step — the HTML file runs as committed. `plantUMLEngineVersion()` reads the version from the block's `data-version` attribute (the manual shows it).
+
+**Loading.** `loadPlantUMLEngine()` runs on the first render and caches its promise. It inflates each block with `DecompressionStream("gzip")`, loads Viz.js as a classic script from a blob URL (it defines the global `Viz` that the engine looks for), then `import()`s the engine from a blob URL. Importing from a blob URL is what makes this work from `file://`, where a module in a sibling file would be refused. The blocks sit after the main script, so a render requested during parsing waits for `DOMContentLoaded` first. A failed load is not cached, so the next render tries again.
+
+**Rendering.** `renderPlantUMLSVG(source)` wraps the engine's callback-style `renderToString`. The engine queues overlapping calls and answers them in order, so the canvas can request the visible diagram and the mask together. `maxSvgSize: 0` disables the engine's 8192 px limit. The engine leaves the SVG background transparent, so the function adds `style="background:#FFFFFF;"` to the root element — what a stand-alone PlantUML image has, and what the exports and the click mask expect. A syntax error does not reject: the engine returns an image that shows the error text, as PlantUML always does. The promise rejects only when the engine cannot be loaded or fails outright, with an `Error` whose message starts "The PlantUML engine could not render the diagram". Nothing is cached: a diagram is a function of the model, and a render takes tens of milliseconds.
+
+**SVG everywhere.** The engine has no PNG output. On the canvas the two images are loaded from `data:` URLs holding the SVG, so the visible diagram is vector and the mask is rasterised only when it is drawn onto the mask canvas. `rasterizeSVG(svgText, scale)` covers the cases that need real PNG bytes: it draws the SVG onto a white canvas at `scale` times its natural size (`svgNaturalSize` reads that from the root element), capped at 8192 px per side.
+
+**Text metrics.** The engine measures text with the browser's canvas and fonts, and its SVG `<text>` elements carry no `textLength`, so the browser lays the text out again when it displays the image. The same `.puml` source rendered by a Java PlantUML has the same structure but differs by a few pixels. Features that need extra files next to the page (`!theme`, emoji, OpenIconic sprites, the standard library) are not embedded; Stadiæ's generators use none of them.
+
 ## 7. The selection mask
 
-The most architecturally interesting piece of the app. It exists because the canvas is a server-rendered PNG — the client has no structural knowledge of it — yet the user expects to select states, choice-points, and transitions by clicking them directly.
+The most architecturally interesting piece of the app. It exists because the canvas shows a picture laid out and drawn by PlantUML — the editor has no structural knowledge of it — yet the user expects to select states, choice-points, and transitions by clicking them directly.
 
 ### 7.1 Concept
 
@@ -471,18 +485,18 @@ On every render, the generator produces **two** PlantUML sources in parallel:
 1. **The visible diagram** — normal styling, selection highlights baked in.
 2. **The selection mask** — the same structural diagram but with every element rendered in a **unique fill/line colour**, text made transparent, and arrow strokes thickened to create generous click hitboxes.
 
-Both PNGs are fetched from the PlantUML server in parallel. The visible PNG is displayed in the canvas. The mask PNG is drawn to an **off-screen `<canvas>`** at its natural resolution and kept in memory.
+Both sources are rendered to SVG by the embedded engine (§6.5) and loaded as images. The visible image is displayed in the canvas. The mask image is drawn to an **off-screen `<canvas>`** at its natural resolution, on a white background, and kept in memory.
 
 When the user clicks the visible image, the handler converts the click coordinates to the natural coordinate space and samples the pixel colour from the off-screen mask canvas via `getImageData(x, y, 1, 1)`. The colour identifies which model element was clicked.
 
 ```
-              visible.png  ──▶  <img>  (what the user sees)
+              visible.svg  ──▶  <img>  (what the user sees)
                                    │
   user click ──────────────────────┤
                                    ▼
                             coordinate mapping
                                    │
-               mask.png  ──▶  hidden <canvas>  ──▶  pixel colour
+               mask.svg  ──▶  hidden <canvas>  ──▶  pixel colour
                                                          │
                                                          ▼
                                                    id → element
@@ -558,13 +572,9 @@ This matches the user's mental model: the arrow is the thing they see and click,
 
 ### 7.6 Failure modes
 
-Two things can go wrong:
+If the mask image cannot be decoded, or the browser refuses to rasterise it or to let its pixels be read, the mask code sets `maskState.ready = false` and silently falls back: clicks on the canvas become no-ops. The visible image loads independently, so the user still sees the diagram, and selection via the side lists and transition table continues to work unchanged.
 
-1. **CORS blocks pixel reads.** If the PlantUML server doesn't send `Access-Control-Allow-Origin: *` on the PNG, `getImageData` throws a SecurityError because the canvas is "tainted". The mask code catches this, sets `maskState.ready = false`, and silently falls back. Clicks on the canvas become no-ops. The rest of the editor still works.
-
-2. **Mask image load fails (network, 5xx, etc.).** Same fallback. The visible image can load independently, so the user still sees the diagram.
-
-In both failure cases, selection via the side lists and transition table continues to work unchanged.
+If the engine itself fails (it cannot be loaded, or it throws), neither image exists and the canvas shows "Could not render diagram"; the cause is logged to the console.
 
 ### 7.7 Hover cursor
 
@@ -572,23 +582,9 @@ The mask is also useful for hover affordance. An `onDiagramMouseMove` handler, t
 
 Because hover and click share the exact same lookup path, the cursor and the click behaviour can never disagree: if the cursor changes to a pointer, clicking there will definitely select something.
 
-### 7.8 Render discipline: staleness guard and per-render salt
+### 7.8 Render discipline: staleness guard
 
-Two defensive mechanisms protect the rendering pipeline from producing the wrong output:
-
-**Render sequence number.** A module-level `renderSeq` counter increments at the start of every `renderDiagram` call. Each call captures its own sequence number in a closure; the `onload`/`onerror` callbacks on both the visible and mask `<Image>` objects check this sequence before doing anything. Late-arriving images from a superseded render are silently dropped. Without this guard, a slow network response from a previous render could overwrite the panel's current content with stale pixels.
-
-**Per-render salt.** Every call to `generatePlantUML` (in rendering mode, not export) appends a comment line like `' mode: visible render: abc123-7` where the integer is a monotonically-increasing counter and the prefix is a random-per-page-load string. This guarantees three distinctness properties:
-
-- No two renders within a session share a source (and therefore a URL).
-- No two sessions share a source, even if they happen to edit the same model.
-- Visible and mask sources always differ within one render, even before considering the `mode:` tag.
-
-Why it matters: the public PlantUML server caches rendered PNGs by encoded source. Observed behaviour showed occasional cache-entry aliasing where one render's PNG was served in response to a different render's request, producing diagrams with missing labels (it turned out to be the selection-mask PNG, which hides text, leaking into the visible diagram response). Making every request unique forces a fresh render server-side and sidesteps the issue entirely. The cost is one uncached render per edit, which is fast enough to be imperceptible.
-
-The salt is **omitted** from exports (`includeSalt: false` in the options), so downloaded `.puml` files stay clean and reproducible.
-
----
+A module-level `renderSeq` counter increments at the start of every `renderDiagram` call. Each call captures its own sequence number in a closure; the handler that receives the two rendered SVGs and the `onload`/`onerror` callbacks on both the visible and mask `<Image>` objects check this sequence before doing anything. Results from a superseded render are silently dropped. Without this guard, a render that finishes late could overwrite the panel's current content with a stale picture, or pair the current picture with a stale mask.
 
 ## 8. Selection model and toolbar enablement
 
@@ -644,7 +640,7 @@ The action is handled in `actionRedirectTransitions`. The selected rows can come
 
 ### 8.4 Delete
 
-Permitted as long as the selection does not include any immutable element (START, default interfaces, default messages). Deletion cascades:
+Permitted as long as the selection does not include any immutable element (START, default interfaces, default messages, the built-in `TimerHandler`, the ANY-message wildcard rows). `canDelete()` is the single gate: `actionDelete()` begins by consulting it, so the keyboard shortcut can never do what the predicate would have refused. Deletion cascades:
 
 - Deleting a state or CP drops every transition touching it (source or target).
 - Deleting an interface drops its messages, and strips them from any transitions they appear in; transitions left empty are dropped (except the initial transition, which is intentionally message-less).
@@ -670,7 +666,9 @@ Global shortcuts (Ctrl+N/O/S/Z/Y, Delete/Backspace) are wired in one document-le
 
 Self-transitions are fixed at `->` per the design spec, so arrow keys are ignored on them.
 
-**Undo coalescing.** A module-level `arrowKeySession = {key, direction}` tracks whether the last arrow press was for the same transition and same direction. If so, no new history snapshot is taken — the whole "Up Up Up" sequence collapses into a single undo step. Changing direction, switching transitions, or pressing any non-arrow key ends the session. `refresh()` also ends the session when the selection changes, to keep the undo history clean.
+**Undo coalescing.** A module-level `arrowKeySession = {key, direction, version}` tracks whether the last arrow press was for the same transition and same direction. If so, no new history snapshot is taken — the whole "Up Up Up" sequence collapses into a single undo step. Changing direction, switching transitions, or pressing any non-arrow key ends the session. `refresh()` also ends the session when the selection changes, to keep the undo history clean. The session additionally records the `Model.version` it left behind and only continues if that is still the current version and the model is dirty: anything that changed the model in between (an undo, a save, a bridge `replace_model`) means the next press must take its own snapshot, otherwise undo would skip back past that intervening state.
+
+Shortcut matching compares `e.key.toLowerCase()`, so the Ctrl shortcuts keep working with Caps Lock on; Shift is read from the event, not from the letter's case.
 
 ### 8.7 Click-order direction inference for transitions
 
@@ -772,7 +770,7 @@ Editing rules mirror the rest of the editor:
 
 - **Live save.** Every keystroke writes `textarea.value` into the model directly (`msg.action = newVal`). There is no explicit "commit" — the transition table is rebuilt on each input event so the "has action" indicator dot appears and disappears as the user types.
 - **One history entry per edit session.** A module-level `actionEditSession` tracks whether `pushHistory()` has already been called for the current (row key, focus period). The first `input` event in a session pushes history; subsequent events just mutate. The session ends on `blur` or when the selection changes to a different row. Undo therefore reverts a whole typing session rather than a single keystroke.
-- **No diagram re-render.** Actions don't change the PlantUML output, so the input handler calls `buildTransitionTable()` + `updateToolbar()` but *not* `scheduleRender()`, avoiding a network round-trip per keystroke.
+- **No diagram re-render.** Actions don't change the PlantUML output, so the input handler calls `buildTransitionTable()` + `updateToolbar()` but *not* `scheduleRender()`, avoiding a re-render per keystroke.
 - **Keyboard shortcuts suspended.** The global shortcut handler checks `e.target.tagName === "TEXTAREA"` alongside `INPUT` and `SELECT` and bails out, so Ctrl+S / Ctrl+Z while typing don't trigger Save or Undo.
 
 ### 10.3 Indicator dot
@@ -895,11 +893,13 @@ Save/Save-As uses a `showPrompt` for filenames rather than the native `<input ty
 
 The "unsaved edits" dialog gates both New and Open — if `Model.dirty`, the user is asked to confirm discarding.
 
+**Loader robustness.** `loadModel()` is forgiving, but what it leaves in memory is always well-formed, because the rest of the editor (rename and delete cascades, the generators) walks the model without re-checking shapes. Beyond the documented defaults it: skips list entries that are not objects or lack a name; ignores re-declarations of the built-in interfaces and their messages, and duplicate interface/message declarations; normalises every transition (`messages` always an array of `{interface, name[, action]}`, `connector` one of the four directions, `length` ≥ 1) and merges two transition objects with the same `(source, target)`, since the editor addresses a transition by that pair; applies the load-time component and handler renames to **all** wiring lists (`connections`, `handlerConnections`, `handlerCalls`), not just the first. Normalised records keep the key order of the file, so a well-formed file that is opened and saved again comes out byte-identical. `applyLoadedModel()` snapshots the current model first and restores it if the loader throws — a file that cannot be loaded leaves the editor exactly as it was.
+
 ### 12.2 Export — PlantUML and PNG
 
-Export as `.puml` writes the clean (unselected) PlantUML source of whatever is currently showing on the canvas to a text file — suitable for committing to source control or pasting into any PlantUML renderer. Actions, the per-render salt comment, and selection styling are all absent; the file contains only the reproducible diagram structure.
+Export as `.puml` writes the clean (unselected) PlantUML source of whatever is currently showing on the canvas to a text file — suitable for committing to source control or pasting into any PlantUML renderer. Actions and selection styling are absent; the file contains only the reproducible diagram structure.
 
-Export as `.png` re-renders the clean source via the public server, fetches the resulting image as a blob, and downloads it. Both exports always run with `withSelection: false, includeSalt: false` so the user's on-screen red highlighting and the per-render salt comment are never baked into the output.
+Export as `.png` re-renders the clean source (`renderPlantUMLPNG`, §6.5) and downloads the image; export as `.svg` does the same with `renderPlantUMLSVG`. All exports run with `withSelection: false` so the user's on-screen red highlighting is never baked into the output.
 
 The exporter dispatches on `Model.activeView`: in component view it calls `generatePlantUML` (the state-machine generator, scoped to the active component); in device view it calls `generateComponentDiagramPlantUML` (the device-level generator, covering the whole component/handler/interface topology). Default filename is derived from the active component's name or — in device view — the device's display name. To export every component of a multi-component file, switch the active component (one click in the Components list) and export each one; to export the device diagram, switch to device view and export.
 
@@ -913,7 +913,7 @@ The markdown text is shown in a read-only textarea inside a modal dialog. A **Co
 
 ### 12.4 Export — Specification as Word document
 
-The most elaborate export: a full device specification as a `.docx`. Entry point is `File → Export Specification…`, implementation in `exportSpecification()` + `buildSpecificationDocx(d, progress)`. See §15 for the full design — the short version is that it lazy-loads the `docx` library from unpkg.com on first use, fetches every diagram in parallel as both SVG (primary) and PNG (fallback), and assembles a native Word document with proper headings, tables with row-span and fixed column widths, and embedded vector diagrams.
+The most elaborate export: a full device specification as a `.docx`. Entry point is `File → Export Specification…`, implementation in `exportSpecification()` + `buildSpecificationDocx(d, progress)`. See §15 for the full design — the short version is that it lazy-loads the `docx` library from unpkg.com on first use, fetches every diagram as a double-resolution PNG, and assembles a native Word document with proper headings, tables with row-span and fixed column widths, and embedded diagrams.
 
 Unlike the .puml and .png exports which operate on the currently-visible canvas, the specification export operates on the **whole model** regardless of the active view or component. The output always covers every component, every handler, every interface, every message — one call produces the complete specification.
 
@@ -939,7 +939,7 @@ The layout is a standard CSS flex/grid arrangement; no layout framework is used.
 │                                │ └──────────────────────────────────┘│
 │                                │ ──── resize handle ────             │
 │ Canvas panel                   │ ┌── Description (active component)─┐│
-│ (rendered PlantUML PNG of      │ │ [ free-text textarea ]           ││
+│ (rendered PlantUML diagram of  │ │ [ free-text textarea ]           ││
 │  the active component, or      │ └──────────────────────────────────┘│
 │  the device diagram)           │ ──── resize handle ────             │
 │                                │ ┌── Component panel (active) ────────────────┐ │
@@ -1025,7 +1025,7 @@ The loader rejects anything other than `stadiae-v4` with a clear error. Within v
 
 ### 14.3 Generator dispatch
 
-A second PlantUML emitter, `generateComponentDiagramPlantUML(opts)`, mirrors the signature of `generatePlantUML(opts)` — the same `{ withSelection, mode, idAssigner, includeSalt, salt }` contract — but emits component-diagram source instead of a state machine. Element naming uses the entities' own identifier-safe names directly as PlantUML element ids, with one exception: Interface ids are prefixed `if_` (e.g. `if_RTx`) to keep them in their own namespace. PlantUML treats all element ids as one flat namespace regardless of shape, so without the prefix a Handler named `Test` would collide with an Interface named `Test`. Interfaces therefore always carry a label clause (`() if_RTx as "RTx"`) so the `if_` prefix never reaches the rendered picture. Parallel to the `CP_` prefix that choice-points use for the same reason. For Components and Handlers, an `as "<displayName>"` clause is appended only when a displayName is set and differs from the name — unambiguous cases (displayName absent or equal to name) emit just `component Node`, keeping the output concise and diff-friendly for committed `.puml` files.
+A second PlantUML emitter, `generateComponentDiagramPlantUML(opts)`, mirrors the signature of `generatePlantUML(opts)` — the same `{ withSelection, mode, idAssigner }` contract — but emits component-diagram source instead of a state machine. Element naming uses the entities' own identifier-safe names directly as PlantUML element ids, with one exception: Interface ids are prefixed `if_` (e.g. `if_RTx`) to keep them in their own namespace. PlantUML treats all element ids as one flat namespace regardless of shape, so without the prefix a Handler named `Test` would collide with an Interface named `Test`. Interfaces therefore always carry a label clause (`() if_RTx as "RTx"`) so the `if_` prefix never reaches the rendered picture. Parallel to the `CP_` prefix that choice-points use for the same reason. For Components and Handlers, an `as "<displayName>"` clause is appended only when a displayName is set and differs from the name — unambiguous cases (displayName absent or equal to name) emit just `component Node`, keeping the output concise and diff-friendly for committed `.puml` files.
 
 `renderDiagram()` dispatches to one of the two emitters based on `Model.activeView`. The visible and mask PlantUML sources are both produced by the same emitter in one render pass, so the mask's element ids align with the visible diagram's geometry. This is the same §7 mechanism that enables canvas-click selection; it required no change to the mask-reading code, only new `kind` values (`"comp"`, `"iface"`, `"connection"`) flowing through `idAssigner` and `toggleSelection`.
 
@@ -1050,7 +1050,7 @@ Orphan interfaces (declared in the catalogue but not wired to anything) are omit
 
 The Components list lives in the top-right device catalogue alongside the Interfaces and Messages lists. `buildComponentList()` emits one row per component; a small chevron `▸` marker on the row whose `idx === Model.activeComponentIndex` and `Model.activeView === "component"` shows which component is "showing its body" on the canvas. The marker space is reserved on every row (zero opacity for non-active rows) so the list doesn't reflow as the active component changes.
 
-A floating `◇ Device` button (`#btn-device`) lives at the top-left of the diagram canvas. It is absolutely positioned over `#canvas-panel` with `z-index: 20`, sitting above the rendered PNG. Clicking it calls `switchToDevice()`, which flips `Model.activeView` to `"device"`, clears the selection, and refreshes. CSS gives the button an accent fill while `body.view-device` is set, so its state is unambiguously visible (`background: var(--accent); color: white;`).
+A floating `◇ Device` button (`#btn-device`) lives at the top-left of the diagram canvas. It is absolutely positioned over `#canvas-panel` with `z-index: 20`, sitting above the rendered diagram. Clicking it calls `switchToDevice()`, which flips `Model.activeView` to `"device"`, clears the selection, and refreshes. CSS gives the button an accent fill while `body.view-device` is set, so its state is unambiguously visible (`background: var(--accent); color: white;`).
 
 The button isn't part of `#canvas-content` — that's the inner wrapper `renderDiagram` rebuilds on every render. The button needs to persist across renders without being torn out, so it's a sibling of `#canvas-content` inside `#canvas-panel`. The same arrangement holds the `restored-banner` (autosave restoration prompt) and would hold any future canvas-floating chrome.
 
@@ -1058,7 +1058,7 @@ Why the canvas, not the right panel: controlling-what-is-shown belongs spatially
 
 The component-row click handler dispatches on the active view: in component view it calls `switchToComponent(idx)` (flips view back to `"component"` and sets `activeComponentIndex`); in device view it adds/removes the component from `Selection.components`, the same semantic as clicking the component box on the device canvas — this lets users build connections without having to locate the canvas box.
 
-The `activeView` and `activeComponentIndex` are both included in the visual fingerprint used by `refresh()` to decide when to re-render, so view and component changes correctly invalidate the cached PNG.
+The `activeView` and `activeComponentIndex` are both included in the visual fingerprint used by `refresh()` to decide when to re-render, so view and component changes correctly trigger a new render.
 
 This layout was a refactor from an earlier tab-bar UI. Tabs broke down at scale: more than ~5–8 components forced horizontal scroll or label truncation. A vertical list scrolls cleanly to any size, sits naturally next to the other device-wide lists, and integrates the Edit/Delete toolbar workflow that already exists for every other entity kind. The Device button replaced what was previously a pinned `◇ Device` tab, then briefly lived in the Components list header before moving to the canvas.
 
@@ -1158,7 +1158,7 @@ The `File → Export Specification…` menu item opens a preview modal containin
 ### Why both formats
 
 - **HTML** is the format optimised for reading and reviewing. Self-contained (CSS inline, PlantUML diagrams inlined as SVG), navigable via the sidebar, with backtick-delimited cross-references inside free-text fields rendered as live hyperlinks. Diagrams stay crisp at any zoom and their text is searchable (Ctrl-F finds state names inside diagrams). Prints cleanly to PDF (`@media print` hides the sidebar and de-styles links). The single .html file works offline and from anywhere.
-- **.docx** is the format optimised for hand-off into a corporate documentation pipeline — the same content as the HTML, but with native Word paragraphs and tables, rendered diagrams embedded as SVG (with PNG fallback for older viewers), opens directly in Word / LibreOffice Writer / Google Docs without a plugin.
+- **.docx** is the format optimised for hand-off into a corporate documentation pipeline — the same content as the HTML, but with native Word paragraphs and tables, rendered diagrams embedded as double-resolution PNG images, opens directly in Word / LibreOffice Writer / Google Docs without a plugin.
 
 ### Why .docx (history)
 
@@ -1172,7 +1172,7 @@ The downloaded HTML file embeds the editable model as a `<script type="applicati
 
 **Why the script-tag idiom over alternatives.** Three options were considered: (a) a `<script type="application/json">` text block, (b) a base64-encoded data attribute on some host element, (c) a JS string literal. Option (a) is the standard idiom — clean text, easy to inspect with View Source, no double-encoding overhead, no escape gymnastics for the consuming JS. Option (b) is opaque and adds CPU for encode/decode at no benefit. Option (c) requires escaping every JS-significant character in the JSON, which is fragile. The script-tag approach is what tooling like Next.js uses for its `__NEXT_DATA__` and what most "embed structured data in HTML" patterns settle on.
 
-**Escape gotcha.** The JSON payload may contain the literal text `</script` (e.g. inside a description that quotes HTML). Without escaping, the HTML tokenizer treats that sequence as the end of the host script tag and the rest of the JSON spills into the document body. The fix is a one-line `.replace(/<\/script/gi, "<\\/script")` pass before embedding — the JSON parser sees both forms identically, but the HTML tokenizer is fooled. The same idiom appears in many JSON-in-HTML embedders.
+**Escape gotcha.** Model text can contain anything, and two sequences are dangerous inside a script element. The literal text `</script` (e.g. in a description that quotes HTML) ends the host script tag, and the rest of the JSON spills into the document body. Less obviously, `<!--` followed later by `<script` puts the HTML tokenizer into its "double escaped" script-data state, in which the real `</script>` no longer closes the element — everything after it, the whole specification, is swallowed and the page renders blank. Both sequences start with `<`, so the embedder writes every `<` as its JSON escape: `.replace(/</g, "\\u003c")`. The JSON parser reads the escape as the same character; the HTML tokenizer never sees a `<` inside the block. The download handler parses and re-serialises the text, so the file the reader saves contains plain `<` characters again.
 
 **Filename derivation.** Suggested download name comes from `Model.savedFilename` if set (with a known `.stadiae` or `.json` suffix stripped and `.json` appended), else a slugified `Model.deviceName`, else the literal `stadiae-model`. Always ends with `.json`. The filename is carried alongside the payload as `<meta name="stadiae-model-filename" content="...">` so the consuming JS doesn't need to know the model's structure.
 
@@ -1183,7 +1183,7 @@ The downloaded HTML file embeds the editable model as a `<script type="applicati
 **Security note.** The embedded source is plain text inside the HTML — no encryption, no obfuscation. Anyone with the HTML file has the editable source. For most Stadiæ usage that's fine: the spec is documentation of the source, the source is the authoritative truth, and distributing both as a single artifact is the intent. For specs intended for wider distribution than the source itself, the relevant trade-off is the user's: this is a feature, not a leak. The manual notes this explicitly.
 
 
-`buildSpecificationHTML(progress)` produces a single self-contained HTML string. The inputs are the live `Model` and the user's PlantUML server config; the outputs are the iframe `srcdoc` contents (used by the modal) and the downloadable HTML file (the same string, written via Blob + anchor-click).
+`buildSpecificationHTML(progress)` produces a single self-contained HTML string. The input is the live `Model`; the outputs are the iframe `srcdoc` contents (used by the modal) and the downloadable HTML file (the same string, written via Blob + anchor-click).
 
 **Anchor scheme.** Every named entity gets a deterministic, slug-safe anchor ID derived from its identifier:
 
@@ -1242,13 +1242,13 @@ The two backends consume the same AST. `renderRunsToHtml(runs, refRenderer)` pro
 
 **Live-preview CSS.** The overlay's default `white-space: pre-wrap` faithfully echoes the textarea's literal whitespace, which is wrong for block-level Markdown output (paragraph margins, list indentation). When attached with `{ markdown: true }`, the overlay gets a `.markdown` class that flips white-space to `normal` and adds the `.live-md-h*`/`.live-md-p`/`.live-md-list` style rules. The `attachLiveBacktickRendering` helper picks `renderLiveMarkdown` over `renderLiveBackticks` based on the same flag. Four call-sites currently pass it: the Action panel, the Steps panel, the Device Specification panel, and the Description panel (which binds to either a component or a handler). The type-definitions modal's right-pane preview also switches to `renderLiveMarkdown` for parity with the export.
 
-**Diagram embedding.** `fetchDiagramAsInlineSVG(plantUMLSource)` is a thin wrapper around the existing `fetchDiagramImage` helper used by the .docx export. It decodes the SVG ArrayBuffer as UTF-8, strips the `<?xml...?>` prolog and any DOCTYPE (which belong in stand-alone .svg files but are illegal inside HTML), and removes the root `<svg>` element's `width` and `height` attributes so CSS controls the rendered size. The cleaned SVG string is dropped directly into the HTML body inside a `<div class="diagram">` wrapper. Failures (PlantUML server unreachable, network error) return `null` instead of throwing, and `buildSpecBody` substitutes a `<div class="diagram-missing">` placeholder for the affected diagram. The HTML file remains fully usable even if some diagrams couldn't render.
+**Diagram embedding.** `renderDiagramAsInlineSVG(plantUMLSource)` is a thin wrapper around `renderPlantUMLSVG` (§6.5). It hands the SVG markup to `prepareInlineSVG` (shared with the print window), which strips the `<?xml...?>` prolog and any DOCTYPE (which belong in stand-alone .svg files but are illegal inside HTML) and normalises the size information on the root `<svg>`. PlantUML states the size three times: as `width`/`height` attributes, again as `width:…;height:…` in the inline `style`, and it adds `preserveAspectRatio="none"`. The inline style beats any stylesheet rule, so the stylesheet's `max-width: 100%` would narrow a wide diagram while its height stayed fixed, and `preserveAspectRatio="none"` then squashed the drawing into that box. The helper keeps the natural size as plain numeric `width`/`height` attributes — which CSS can override and from which the browser derives the aspect ratio — and removes the inline-style sizes and the `preserveAspectRatio` attribute. The cleaned SVG string is dropped directly into the HTML body inside a `<div class="diagram">` wrapper. A failed render returns `null` instead of throwing, and `buildSpecBody` substitutes a `<div class="diagram-missing">` placeholder for the affected diagram. The HTML file remains fully usable even if some diagrams couldn't render.
 
 The SVG approach was chosen over base64-embedded PNGs for three reasons: (1) crisp rendering at any zoom level, since SVG scales without pixelation and matches the docx export's vector-first approach; (2) searchable diagrams — the SVG keeps text as text, so Ctrl-F finds state names inside the rendered diagram; (3) typically smaller embedded size for diagram-heavy documents, since SVG path data and text labels serialize more compactly than equivalent base64 PNG bytes for typical PlantUML output.
 
-**Diagram linkification.** Inlined SVG gives the spec one more affordance for free: every shape in the diagram can be a navigation target. After `fetchDiagramAsInlineSVG` returns the cleaned SVG, the HTML spec builder passes it through `linkifyDiagramSVG(svg, ctx)`. The function walks the PlantUML output for `<g id="elem_<name>">` openers (which is how PlantUML renders each declared element), resolves `<name>` against the model, and wraps the group in `<a href="#<anchor>">…</a>` using the same anchor builders the inline backtick references use. The context object selects the resolution rule set: `kind: "device"` resolves names as components / handlers / interfaces (so the device diagram and the per-component context diagram both work); `kind: "component"` resolves names as states or choice points within the named component (`CP_` prefix denotes a choice point in PlantUML's element id). Synthetic nodes (`START`, `ANY`), built-in entities (`Timer`/`Logical`/`TimerHandler`), multiplied-component wrappers (`<comp>xN`), and anything else that doesn't match a model entity is left untouched — wrapping a stray id in `<a href="#nonexistent">` would create dead links. The wrap uses SVG2's plain `href` attribute (no `xlink:` namespace). The CSS rule `.diagram a[href] { cursor: pointer; }` provides the only visual affordance: a pointer cursor on hover, no underline or highlight. The diagram's own shape and label already make the target obvious.
+**Diagram linkification.** Inlined SVG gives the spec one more affordance for free: every shape in the diagram can be a navigation target. After `renderDiagramAsInlineSVG` returns the cleaned SVG, the HTML spec builder passes it through `linkifyDiagramSVG(svg, ctx)`. The function walks the PlantUML output for the `<g>` group of each declared element, resolves the element's name against the model, and wraps the group in `<a href="#<anchor>">…</a>` using the same anchor builders the inline backtick references use. The context object selects the resolution rule set: `kind: "device"` resolves names as components / handlers / interfaces (so the device diagram and the per-component context diagram both work); `kind: "component"` resolves names as states or choice points within the named component (`CP_` prefix denotes a choice point in PlantUML's element id). Synthetic nodes (`START`, `ANY`), built-in entities (`Timer`/`Logical`/`TimerHandler`), multiplied-component wrappers (`<comp>xN`), and anything else that doesn't match a model entity is left untouched — wrapping a stray id in `<a href="#nonexistent">` would create dead links. How a group names its element depends on the PlantUML version: older versions emit `id="elem_<name>"`; newer ones, including the embedded engine, emit `data-qualified-name="<parent>.<name>"` with an opaque id, and the name is the last dot-separated segment. Both are recognised. Interfaces appear under their source alias `if_<name>`; the prefix is required for an interface match, so the device frame — whose id is the bare device name — is never mistaken for a same-named interface. One limitation follows from the newer output: inside a state diagram it no longer wraps individual states and choice-points in groups at all (they are bare `<rect>`/`<text>` siblings), so on such servers the device and context diagrams are clickable and the state diagrams are not. The wrap uses SVG2's plain `href` attribute (no `xlink:` namespace). The CSS rule `.diagram a[href] { cursor: pointer; }` provides the only visual affordance: a pointer cursor on hover, no underline or highlight. The diagram's own shape and label already make the target obvious.
 
-**Sidebar TOC.** Rendered into the iframe document as a `<nav class="toc">` element, sticky-positioned on the left. The structure mirrors the document outline: Device overview / Device specification / Device diagram / Components (each component expandable to its sections) / Handlers / Interfaces. Active-section highlighting via `IntersectionObserver` inside the iframe — when an H1/H2 enters the upper portion of the viewport (`rootMargin: '-10% 0px -75% 0px'`), the matching TOC entry gets the `.active` class. Click-to-scroll uses `scrollIntoView({ behavior: 'smooth' })`.
+**Sidebar TOC.** Rendered into the iframe document as a `<nav class="toc">` element, sticky-positioned on the left. The structure mirrors the document outline: Device overview / Device specification / Device diagram / Components (each component expandable to its sections) / Handlers / Interfaces. Active-section highlighting runs inside the iframe on scroll (throttled to one update per animation frame). The ids the TOC links to sit on the `<section>` elements, which nest — a component's section contains its sub-sections — so the active entry is the last linked section whose top edge has passed a line one fifth of the way down the viewport, which for nested sections is the innermost one. At the very end of the document, where short trailing sections can never reach that line, the whole viewport counts. The matching TOC entry gets the `.active` class. The model-download button at the bottom of the sidebar (`#dl-model`) and the one in the page footer (`#spec-download-source`) share one handler. Click-to-scroll uses `scrollIntoView({ behavior: 'smooth' })`.
 
 **Print stylesheet.** A `@media print` block hides `.toc`, expands `<main>` to full width, removes the dotted-underline reference styling (printed links don't need the visual affordance), and applies `page-break-after: avoid` to H1/H2 so chapter headings don't strand at the bottom of a page.
 
@@ -1322,33 +1322,17 @@ Identifier fields — state names, CP names, parameter names — are not visited
 4. `buildSpecificationDocx(d, progress)` assembles the `docx.Document` tree by walking the model and fetching diagram images as it goes.
 5. `docx.Packer.toBlob(doc)` packages the document. The resulting Blob is downloaded via anchor click.
 
-### Diagram image fetching
+### Diagram images
 
-Each diagram is fetched in **both** SVG and PNG form from the configured PlantUML server. `fetchDiagramImage(plantUMLSource)` returns `{svg, png, width, height}`:
-
-- `plantUMLSVGURL(source)` builds the `/plantuml/svg/` URL, `plantUMLImageURL(source)` builds the `/plantuml/png/` URL. Same encoding, different format segment.
-- Both fetches run in parallel via `Promise.all`. Per-diagram latency is roughly the slower of the two, not their sum.
-- The server must send `Access-Control-Allow-Origin: *` for `arrayBuffer()` to succeed. The public `plantuml.com` does; a user-configured local server may or may not.
-- Image dimensions come from the PNG (loaded briefly into an `Image` element to read `naturalWidth` / `naturalHeight`). SVG viewBox parsing would be messier and the pixel values are what docx's `ImageRun.transformation` expects anyway.
+Each diagram is rendered to SVG, rasterised to a PNG and embedded with `new d.ImageRun({ data: png, transformation: … })`. `renderDiagramPNGForDocx(plantUMLSource)` returns `{png, width, height}`, where `width` and `height` are the size the image should be **displayed** at: the SVG's natural size. The PNG itself comes from `rasterizeSVG(svg, 2)` (§6.5) and so has twice as many pixels in each direction. Placed at its normal size, the image has enough resolution to stay sharp in print and when zoomed. For a very large diagram `rasterizeSVG` caps the PNG at 8192 px per side, which lowers the pixel density but not the displayed size.
 
 `fitDiagramToPage(w, h)` scales wide diagrams down to 600px width (preserving aspect ratio); smaller diagrams pass through at natural size. 600px matches ~6.25 inches at 96 DPI, which fits US Letter / A4 with standard 1-inch margins.
 
-Failures (CORS, server 500, decode error, either format missing) throw from `fetchDiagramImage`. The generator catches per-diagram and substitutes an italic placeholder paragraph ("Could not render X: <message>"), so a single failed diagram doesn't abort the whole document.
+A failed render or rasterisation throws from `renderDiagramPNGForDocx`. The generator catches per-diagram and substitutes an italic placeholder paragraph ("Could not render X: <message>"), so a single failed diagram doesn't abort the whole document.
 
-### SVG + PNG fallback
+**Why not SVG.** An earlier version passed `type: "svg"` with a PNG `fallback` to `ImageRun`. That is the API of `docx` 9.x; the pinned 8.5.0 ignores both fields, names every image part `<id>.png` and writes the bytes it is given, so the document ended up with SVG text inside `.png` parts — a picture Word cannot display — and no PNG at all. Embedding real PNGs is correct for the pinned version. Vector diagrams remain possible by moving to a `docx` major version with SVG support, which changes the script URL (the UMD build moved) and needs the rest of the API surface re-tested.
 
-Diagrams embed as vector graphics for crisp output at any zoom and print DPI — the default PlantUML PNG output is 72 DPI and produces visibly soft edges when Word scales it to its effective display DPI. `mkDiagramParagraph(d, imageData)` builds the centered image paragraph via:
-
-```js
-new d.ImageRun({
-  type: "svg",
-  data: imageData.svg,
-  transformation: fitDiagramToPage(imageData.width, imageData.height),
-  fallback: { type: "png", data: imageData.png }
-})
-```
-
-Word renders the SVG natively. LibreOffice (recent versions) renders SVG natively. Google Docs falls back to the PNG — no worse than the pre-SVG baseline. Older Word versions (pre-2016) fall back to the PNG.
+The HTML export is unaffected: it inlines SVG through `renderDiagramAsInlineSVG` (see "Diagram embedding" above).
 
 ### Document structure
 
@@ -1468,6 +1452,8 @@ The increment sites are exactly three:
 - `pushHistory()` — the editor's standard "I'm about to mutate" entry point. Every dialog OK, every drag, every keystroke that opens an undo session, every cascading rename, every delete: all of them go through `pushHistory()` first.
 - `undo()` and `redo()` — they change the visible model from what was last read, even though the user did not "edit" in the conventional sense. A Claude turn whose `expectedVersion` predates an undo deserves the same stale-version rejection as one that predates a typed change.
 - `applyLoadedModel()` (the inner of `loadModel` and the bridge's `replaceModelFromBridge`) — the model is wholly replaced, so any prior version stamp is meaningless.
+- `newDiagram()` and discarding a restored draft — same reason.
+- Every keystroke in the live-save panels (Action, Description, Steps, Device specification). These push history only once per typing session, but each keystroke changes what `get_model` returns, so each one must invalidate a stamp handed out before it.
 
 Operations that don't change model state (canvas pan, zoom, opening dialogs without saving, switching the active component) do not increment.
 
@@ -1491,7 +1477,7 @@ const Bridge = {
 
 Three of the fields drive the UI: `state` is the menubar `bridge: off / connecting / on` indicator and the dialog's status line; `lastError` is shown under the URL field after a failed attempt; `url` is the editable field in the dialog. The other three are mechanism for the connect/disconnect/backoff state machine.
 
-**Lifecycle.** `connectBridge()` is called from one place — the *Connect* button in the Bridge dialog. It cancels any pending reconnect, closes any prior socket, sets `enabled = true`, transitions through `connecting → connected` (or `connecting → disconnected → reconnect-scheduled` on failure). `disconnectBridge()` is the symmetric exit — clears `enabled`, closes the socket, cancels the reconnect timer, resets backoff. `enabled` is the "do I want to be connected?" flag; it's not the same as `state`, which is "what's actually happening on the wire?".
+**Lifecycle.** `connectBridge()` is called from the Bridge dialog's action button and from the reconnect timer. It cancels any pending reconnect, closes any prior socket, sets `enabled = true`, transitions through `connecting → connected` (or `connecting → disconnected → reconnect-scheduled` on failure). `disconnectBridge()` is the symmetric exit — clears `enabled`, closes the socket, cancels the reconnect timer, resets backoff. `enabled` is the "do I want to be connected?" flag; it's not the same as `state`, which is "what's actually happening on the wire?". Every socket event handler first checks that its socket is still `Bridge.socket`: the `close` of a socket that was replaced by a newer connection attempt must not mark the new one disconnected or schedule a second reconnect loop. If the `WebSocket` constructor itself throws (a malformed URL), `enabled` is cleared and no reconnect is scheduled — retrying an address that can never work would loop forever.
 
 **Why no auto-reconnect on page load.** A reload is a deliberate moment, and silently re-establishing a connection that could surface model edits to a possibly-different conversation context would be surprising. The user's URL is persisted to `localStorage` (`stadiae.bridge`) so the dialog opens with the right value, but `enabled` is not — every session starts disconnected.
 
@@ -1515,7 +1501,7 @@ The registry is three methods today:
 
 - `get_model(_params)` returns `{ model: buildSerializedModel(), version: Model.version }`. The serialiser is the same one the *Save* path uses, so bridge clients see byte-identical JSON to what the user would save — defaults stripped, built-ins removed, optional empty arrays omitted.
 - `replace_model({model, expectedVersion})` validates the parameters (both required), checks `expectedVersion` against `Model.version`, runs the strict validator, and on success replaces the model via `replaceModelFromBridge`.
-- `get_diagram({scope, component?})` returns `{ svg, scope, component? }`. With `scope: "device"` the generator is `generateComponentDiagramPlantUML`; with `scope: "component"` it is `generatePlantUML`, the active-index swap-and-restore idiom (see the spec exporter, §15) used to render an arbitrary component without disturbing what the user is looking at. Both paths pass `withSelection: false` so the SVG is rendered clean — the bridge surface stays free of UI selection state. The PlantUML source is fetched as SVG from the user's configured server via `fetchPlantUMLSVG`, a thin wrapper around `plantUMLSVGURL` + `fetch().text()` that translates network failures into structured errors. Read-only: does not touch `Model.version`, does not push a history entry, does not mutate anything. No caching — the spec exporter's "every render is fresh" discipline applies here too.
+- `get_diagram({scope, component?})` returns `{ svg, scope, component? }`. With `scope: "device"` the generator is `generateComponentDiagramPlantUML`; with `scope: "component"` it is `generatePlantUML`, the active-index swap-and-restore idiom (see the spec exporter, §15) used to render an arbitrary component without disturbing what the user is looking at. Both paths pass `withSelection: false` so the SVG is rendered clean — the bridge surface stays free of UI selection state. The PlantUML source is rendered to SVG by `renderPlantUMLSVG` (§6.5); a render failure reaches the caller as an error frame. Read-only: does not touch `Model.version`, does not push a history entry, does not mutate anything. No caching — the spec exporter's "every render is fresh" discipline applies here too.
 
 Adding a new browser-side method is a single-line change to the `bridgeMethods` registry plus the matching tool entry on the bridge process. The shape is intentionally a flat record: no class hierarchy, no method-discovery protocol, no auto-generated stubs. New methods are added when they're needed and deleted when they're not.
 
@@ -1527,13 +1513,13 @@ The existing `loadModel` path is forgiving by design: it normalises malformed in
 
 The checks, in order:
 
-1. **Top-level structure.** Object shape, `format === "stadiae-v4"`, at least one component. Format and shape errors short-circuit the rest.
+1. **Top-level structure.** Object shape, `format === "stadiae-v4"`, at least one component, and every entry of every top-level and per-component list is itself an object (a `null` or a string where a record belongs is reported with its path). Format and shape errors short-circuit the rest — the later checks dereference those records freely.
 2. **Built-in vocabulary that must not be declared.** `Logical`, `Timer` (interfaces), `TimerHandler` (handler), `Time`, `TimerID` (types), and `resendLastReceivedMessage` (reserved local-function name). The forgiving loader silently overwrites these on duplicate; the strict validator rejects so Claude gets a clear signal rather than ignored input.
-3. **Identifier-safety and uniqueness.** Every name field that should match `^[A-Za-z][A-Za-z0-9_]*$` does. Interface names unique across `interfaces`. Component and handler names share one device-wide namespace and are checked against it together. Type names unique across `types`. Within each component, state and choice-point names share one namespace and are checked together.
+3. **Identifier-safety and uniqueness.** Every name field that should match `^[A-Za-z][A-Za-z0-9_]*$` does. Interface names unique across `interfaces`. Component and handler names share one device-wide namespace and are checked against it together; `deviceName` must be identifier-safe and must not equal any of them. Type names unique across `types`. Within each component, state and choice-point names share one namespace and are checked together; `ANY` and `component` are refused as state names because the diagram generator uses those identifiers for its own nodes.
 4. **Display-label conventions.** Display labels (`deviceDisplayName`, every `displayName`, choice-point `question`) carry line breaks as the literal two-character marker `\n` — backslash plus the letter `n`. A raw newline character (U+000A) in one of these fields is rejected with a hint that points at the marker. Catches the common "I used a real newline instead of the marker" mistake that the editor's PlantUML generator otherwise silently mis-renders. Other free-text fields (every `description`, transition `action`, local-function `steps`, type `specification`, `deviceSpecification`) are full-prose surfaces and use real newlines normally — they are *not* checked here.
-5. **Message references.** Each message references a known interface (built-in or user-defined); message names unique within their interface.
-6. **Per-component checks.** Reserved-name local functions; transition source/target validity (existing state, `CP_<existing-cp>`, `START`/`*` for source; existing state, `CP_<existing-cp>`, `[H]` for target); at-most-one-START rule; the START transition's empty-messages requirement; per-message ANY-message-wildcard placement (sole-on-self-transition); duplicate `(source, message)` pairs within one component.
-7. **Connection references.** `connections` and `handlerConnections` reject built-in interfaces and unknown endpoints; `handlerCalls` rejects unknown components/handlers.
+5. **Message references.** Each declared message references a known user-defined interface — the built-in interfaces carry a fixed vocabulary and cannot be extended; message names unique within their interface.
+6. **Per-component checks.** Reserved-name local functions; transition source/target validity (existing state, `CP_<existing-cp>`, `START`/`*` for source; existing state, `CP_<existing-cp>`, `[H]` for target); at-most-one-START rule; `messages` must be an array, empty only on the START transition; no two transition objects with the same `(source, target)` pair (the editor addresses a transition by that pair and could never reach the second); ANY-message wildcards — the global `*:*` and the per-interface `Iface:*` on a user-defined interface — may not leave a choice-point; duplicate `(source, message)` pairs within one component, wildcards included. The wildcard rules are deliberately the editor's own (`canAddTransition`), no stricter: anything the user can draw must survive a `get_model` → `replace_model` round trip. *Where* a wildcard is advisable is design guidance and lives in the schema document.
+7. **Connection references.** `connections` and `handlerConnections` reject built-in interfaces and unknown endpoints, each endpoint checked against its own kind (a handler name in a `component` field is an unknown component); `handlerCalls` rejects unknown components/handlers, with the built-in `TimerHandler` accepted as a handler.
 8. **Multiplication invariant.** At most one component carrying a non-empty `multiplication` may be wired to any given interface.
 
 Crucially, **all errors found are returned, not first-failure-wins**. A model with three problems gets all three reported in one validator pass, the bridge passes them through to Claude as a structured `errors` array, Claude fixes all three on the next attempt. The alternative — surfacing only the first error — would force Claude into a sequential whack-a-mole loop where each retry fixes one thing and exposes the next.
@@ -1546,18 +1532,18 @@ The `replace_model` method, on success, replaces the entire in-memory model with
 
 1. **Optimistic-concurrency check.** If `expectedVersion !== Model.version`, throw an `Error` with a structured `errors[0]` containing `path: "expectedVersion"`, a message that says exactly what the submitted and current versions are, and a `currentVersion` field for sufficiently sophisticated clients that want to short-circuit a refetch. The check happens **before** schema validation: there's no value in reporting field errors against a model the caller is going to refetch and recompose anyway.
 2. **Schema validation.** `validateBridgeModel(data)`. On failure, throw an `Error` with the structured `errors` array attached.
-3. **Apply.** `pushHistory()` → `loadModel(data)` → `Selection.clearAll()` → `Model.dirty = true` → `refresh()`. Two non-obvious choices here: (a) `pushHistory()` is called first so the user can undo the Claude-applied change in one step, restoring whatever was there before; (b) `Model.savedFilename` is intentionally **not** cleared — the model has changed, but the user did not open a different file, so the *Save* path continues to overwrite the same file when the user chooses to save.
+3. **Apply.** Close any open dialog (`hideModal()`) and end the live-edit sessions (`endLiveEditSessions()`) — both hold references into the model that is about to be replaced — then `pushHistory()` → `loadModel(data)` → `Selection.clearAll()` → `Model.dirty = true` → `refresh()`. `Model.activeView` is kept, so a change arriving while the user looks at the device diagram does not throw them into a component. If `loadModel` throws despite validation, the pre-call snapshot is restored and the error is reported to the caller; the editor is never left half-loaded. Two non-obvious choices here: (a) `pushHistory()` is called first so the user can undo the Claude-applied change in one step, restoring whatever was there before; (b) `Model.savedFilename` is intentionally **not** cleared — the model has changed, but the user did not open a different file, so the *Save* path continues to overwrite the same file when the user chooses to save.
 4. **Return** `{ ok: true, version: Model.version }`. The new version is one ahead of the rejected request's `expectedVersion`, which gives the bridge a fresh stamp it can use to chain follow-up calls without an intervening `get_model`.
 
-The "live save" behaviour around per-keystroke editing (Action panel, Description panel, Steps panel) is unaffected: each of those calls `pushHistory()` exactly once per session via its session-coalescer, so a Claude `replace_model` arriving mid-typing-session correctly increments `Model.version` past the in-flight session's snapshot. The user's Ctrl+Z still backs out their typing as a single step; an immediately following Ctrl+Z backs out the Claude change.
+The "live save" panels (Action, Description, Steps, Device specification) bump `Model.version` on every keystroke, not once per typing session, so a `replace_model` composed against a model fetched mid-typing is rejected as stale instead of silently discarding the characters typed since. Each panel still calls `pushHistory()` exactly once per session via its session-coalescer, and a `replace_model` ends those sessions. The user's Ctrl+Z still backs out their typing as a single step; an immediately following Ctrl+Z backs out the Claude change.
 
 ### 16.6 The Bridge dialog and menubar indicator
 
 Two pieces of UI surface the bridge to the user. Both are deliberately minimal — the bridge is opt-in, and the editor's job is to make it visible without making it loud.
 
-**Menubar indicator.** A small button to the right of the menus shows `bridge: off` / `bridge: connecting` / `bridge: on` (with green/amber/grey colour-coding via CSS classes). It mirrors the existing PlantUML server indicator in placement and styling. Clicking it opens the Bridge dialog directly — same behaviour as `File → Bridge…`. The text is intentionally lowercase and matter-of-fact; a more eye-catching indicator would compete with the canvas for attention and the bridge is meant to fade into the background once configured.
+**Menubar indicator.** A small button to the right of the menus shows `bridge: off` / `bridge: connecting` / `bridge: on` (with green/amber/grey colour-coding via CSS classes). Clicking it opens the Bridge dialog directly — same behaviour as `File → Bridge…`. The text is intentionally lowercase and matter-of-fact; a more eye-catching indicator would compete with the canvas for attention and the bridge is meant to fade into the background once configured.
 
-**Bridge dialog.** Three controls: the WebSocket URL (editable), a status line, and a *Connect / Disconnect* button that re-labels based on `Bridge.state`. Form validation is one rule — the URL must start with `ws://` or `wss://` — and is checked on the OK path. The URL is persisted to `localStorage` so the dialog opens with the user's last value next session; `enabled` is not, per §16.2.
+**Bridge dialog.** Three controls: the WebSocket URL (editable), a status line, and one action button that is always enabled and re-labels with the state: *Connect* when off, *Cancel* while a connection attempt is in flight, *Stop retrying* while a backoff timer is pending, *Disconnect* when connected. Whenever `Bridge.enabled` is set the button turns the bridge off, so the user can always get out of a retry loop against a bridge that isn't running. Form validation is one rule — the URL must start with `ws://` or `wss://` — and is checked on the OK path. The URL is persisted to `localStorage` so the dialog opens with the user's last value next session; `enabled` is not, per §16.2.
 
 The dialog's status line is updated by `refreshBridgeDialogState()`, which is called from `setBridgeState()` whenever the connection state changes. So opening the dialog mid-connect, or while a backoff timer is pending, shows the live state without the user needing to re-open the dialog.
 
@@ -1575,13 +1561,13 @@ The trade-off: malformed `replace_model` calls travel one extra hop before being
 
 ## 17. Known limitations
 
-- **PlantUML server dependency for rendering.** Live diagram rendering requires a reachable PlantUML server. The default is the public `plantuml.com`; the user can point to a local server via `File → PlantUML server…` (the setting is persisted to `localStorage`). The export-as-`.puml` path works fully offline — it emits source without rendering — but canvas preview, PNG export, and the specification export all require a server round-trip per diagram.
-- **Canvas selection depends on CORS.** If the configured PlantUML server stops sending `Access-Control-Allow-Origin: *` on PNG responses, the mask pixel read becomes impossible in the browser and canvas-click selection silently fails (list-based selection continues to work). Same constraint applies to the specification exporter's image fetching.
+- **Rendering depends on the browser's fonts.** The embedded engine (§6.5) measures text with the browser's fonts, so the same model can be laid out a few pixels differently in another browser, and an exported `.puml` rendered by another PlantUML tool differs slightly from the canvas. The engine outputs SVG only; PNGs are rasterised in the browser.
+- **File size.** The embedded engine adds about 2.2 MB to `stadiae.html` (4.6 MB of JavaScript, gzipped and base64-encoded), roughly tripling the file.
 - **Specification export needs unpkg.com on first use.** The `docx` library is lazy-loaded from `https://unpkg.com/docx@8.5.0/build/index.umd.js` the first time the user triggers an export. If unpkg is unreachable, the export fails with an error dialog; subsequent exports in the same session use the cached library without network I/O. Fully offline specification generation would require bundling the ~600KB library into the HTML file, which is a deliberate trade-off declined in favour of keeping the base file small.
-- **Google Docs renders PNG, not SVG, for embedded diagrams.** The exporter ships both SVG and PNG for every diagram; Word and LibreOffice render the sharper SVG natively, Google Docs falls back to the PNG on import. The resulting quality in Google Docs is equivalent to the pre-SVG baseline.
+- **Diagrams in the .docx are raster images.** The pinned `docx` 8.5.0 has no SVG support, so the exporter embeds each diagram as a PNG rendered at twice the normal resolution (see §15, "Diagram images"). They stay sharp at normal zoom and in print but are not vector graphics and their text is not searchable; the HTML export, which inlines SVG, has neither limitation. Vector diagrams in the .docx would need a newer major version of the library.
 - **No composite/nested states.** The model is intentionally flat; PlantUML supports composite states but Stadiæ doesn't currently expose them.
 - **No multi-select on the canvas.** Clicks are single-toggle only; multi-select is only available through the side lists and transition table.
-- **Server-side layout.** The user can influence arrow direction and length per transition, but the overall layout is decided by PlantUML. Manual drag-positioning of nodes is not supported.
+- **Automatic layout.** The user can influence arrow direction and length per transition, but the overall layout is decided by PlantUML. Manual drag-positioning of nodes is not supported.
 - **MCP bridge requires a separate Node process.** The optional Claude Desktop integration depends on `bridge.mjs` running locally, which the user installs separately and Claude Desktop spawns over MCP. The editor's WebSocket client is part of the HTML file; the bridge is not. See `bridge_design.md` for the full bridge architecture.
 - **No multi-tab support for the bridge.** The bridge keeps one browser connection at a time — last connection wins. A second tab connecting will cut off the first. Single-user desktop tool, single editor tab.
 - **`Model.version` resets on page reload.** The optimistic-concurrency stamp is session-local and not persisted. A reload makes any prior `expectedVersion` Claude is holding stale by definition; clients that survive a reload should refetch via `get_model`.
@@ -1609,8 +1595,6 @@ If you want to:
 - **Add a new menu item**: add `<div class="item" data-action="...">` under the right `<div class="menu">`, then a `case` in the menu click-dispatch switch.
 
 - **Persist across sessions**: the model serialises cleanly via `snapshot()`. Writing that string to `localStorage` on every `pushHistory` and restoring on startup would add autosave without touching the rest of the code.
-
-- **Support offline rendering**: replace `plantUMLImageURL(source)` with a call to a local PlantUML instance (e.g. served via `plantuml -picoweb`), keeping everything else the same — `plantUMLSVGURL` follows the same pattern for the spec export. The selection-mask technique works identically as long as the local server sends CORS headers.
 
 - **Add a new bridge method** (browser-side surface for a new Claude tool): append an entry to the `bridgeMethods` registry (see §16.3) with the method name as key and a function `(params) => result-or-promise` as value. Throwing an `Error` from the handler converts to an error frame on the wire; if the thrown `Error` carries a `.errors` array (the validator's structured per-field detail), the dispatcher passes it through to the bridge — and from there to Claude — unmodified. Mutating methods should call `pushHistory()` before changing the model and rely on the existing `Model.version` increment chain so the optimistic-concurrency contract stays intact (see §16.1). The matching bridge-process change (a new tool entry plus a `case` arm forwarding to the new browser method) is documented in `bridge_design.md`.
 

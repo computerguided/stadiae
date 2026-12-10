@@ -207,7 +207,7 @@ A component is one independent state machine plus its associated documentation. 
 
 | Field         | Type   | Required | Notes                                                |
 |---------------|--------|----------|------------------------------------------------------|
-| `name`        | string | yes      | Identifier-safe. **Unique within the component** (different components may both have a state called `Idle`). May not be `START`, `[H]`, or `*` — those are pseudostates. |
+| `name`        | string | yes      | Identifier-safe. **Unique within the component** (different components may both have a state called `Idle`). May not be `START`, `[H]`, or `*` — those are pseudostates — nor `ANY` or `component`, which the diagram generator uses for its own nodes. |
 | `displayName` | string | no       | Free-text label, may contain `\n`. Omit when empty or equal to `name`. |
 | `description` | string | no       | Free-text with backtick references. Omit when empty. |
 
@@ -313,8 +313,8 @@ Each entry in `messages` is:
 
 | Field       | Type   | Required | Notes                                                |
 |-------------|--------|----------|------------------------------------------------------|
-| `interface` | string | yes      | Must match an existing interface (including built-ins). May be `"*"` to denote the ANY-message wildcard. |
-| `name`      | string | yes      | Must match an existing message of that interface. May be `"*"` only when `interface` is also `"*"`. |
+| `interface` | string | yes      | Must match an existing interface (including built-ins). May be `"*"` for the global ANY-message wildcard (then `name` must be `"*"` too). |
+| `name`      | string | yes      | Must match an existing message of that interface. May be `"*"` for an ANY-message wildcard: with `interface: "*"` the global one, with a user-defined interface the per-interface one. |
 | `action`    | string | no       | Free-text description of what the transition does, with backtick references and supported Markdown. Documentation, not behaviour. Omit when empty. |
 
 A transition object's `messages` array carries one or more `(interface, name)` entries. Each entry represents a separate transition in the underlying model — *receive `MsgA` while in state `S`, go to `T`* and *receive `MsgB` while in state `S`, also go to `T`* are two distinct transitions. **When several transitions share both `source` and `target`, they must be combined into a single transition object with multiple messages.** Two transition objects with the same `(source, target)` pair is invalid; emit one object with both messages in its `messages` array. Each message carries its own `action` field.
@@ -352,7 +352,20 @@ The combination `source: "*"` + `target: "[H]"` is idiomatic for transient fault
 
 ### ANY-message wildcard
 
-A single message entry of `{"interface": "*", "name": "*"}` means "any unhandled message". Used on self-transitions to silently absorb messages that the current state doesn't otherwise handle. Only valid as the sole message on a self-transition (`source === target`).
+A message entry whose `name` is `"*"` stands for "any message not handled by another transition leaving the same source". There are two flavours:
+
+- **Global** — `{"interface": "*", "name": "*"}`: any otherwise-unhandled message on any interface.
+- **Per-interface** — `{"interface": "Connection", "name": "*"}`: any otherwise-unhandled message on that one interface. The interface must be user-defined (not `Logical` or `Timer`).
+
+A specific message wins over the per-interface wildcard of its interface, which wins over the global wildcard.
+
+What the editor accepts (and `replace_model` enforces):
+
+- A wildcard cannot leave a choice-point — choice-points emit only `Logical:Yes` / `Logical:No`.
+- Per source, at most one global wildcard and at most one per-interface wildcard for each interface (this is the ordinary no-duplicate-`(source, message)` rule applied to wildcards).
+- `interface: "*"` requires `name: "*"`.
+
+What to actually write: **use wildcards sparingly, and by default only as the sole message on a self-transition** (`source === target`) that silently absorbs or logs what the state doesn't otherwise handle. A wildcard that changes state, or one mixed with specific messages on the same transition, is legal but hides behaviour; a well-designed state machine names the messages it reacts to.
 
 ```json
 { "source": "Uninitialised", "target": "Uninitialised",
@@ -609,7 +622,7 @@ Before submitting a model, run through these checks:
 
 - [ ] Every `name` field that should be identifier-safe matches `^[A-Za-z][A-Za-z0-9_]*$`.
 - [ ] Interface names are unique across `interfaces`.
-- [ ] Component and handler names are unique across the **combined** namespace.
+- [ ] Component and handler names are unique across the **combined** namespace, and none of them equals `deviceName`.
 - [ ] Within each component: state names + choice-point names form one unique set; state variables, constants, and local functions each unique within their own list.
 - [ ] Within each interface: message names unique. Within each handler: function names unique. Within each message/function: parameter names unique.
 - [ ] Across `types`: type names unique (device-wide), and don't collide with built-in types (`Time`, `TimerID`).
@@ -635,7 +648,7 @@ Before submitting a model, run through these checks:
 - [ ] Transitions out of a choice-point carry **only** `Logical:Yes` / `Logical:No` — no other messages.
 - [ ] No `(source, message)` pair is duplicated within one component.
 - [ ] No two transition objects share the same `(source, target)` pair — when they would, they are merged into one object with both messages in its `messages` array.
-- [ ] ANY-message wildcards (`interface: "*", name: "*"`) appear only as the sole message on a self-transition.
+- [ ] ANY-message wildcards (`name: "*"`, with `interface` either `"*"` or a user-defined interface) never leave a choice-point, appear at most once per source for the same scope, and — unless there is a stated reason — are the sole message on a self-transition.
 - [ ] Every `connector` is one of `"Right"`, `"Left"`, `"Up"`, `"Down"`. Every `length` is a positive integer.
 
 **Wiring**

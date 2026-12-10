@@ -25,7 +25,7 @@ Per-component, every component carries two built-in local functions: `initialize
 
 - **Multi-component devices.** Model any number of components in a single file. Switch between them with one click; the state machine below the canvas tracks the active component. The Components list shows a chevron on the active row.
 - **Device view.** One click on the `◇ Device` button flips the canvas from a state machine to a component-level diagram showing every component, handler, interface, and their wiring. All list views stay in view — they're shared vocabulary.
-- **Live rendering.** Every edit instantly re-renders the diagram via PlantUML, against either the public PlantUML server or one you've configured locally.
+- **Live rendering.** Every edit instantly re-renders the diagram via PlantUML. The PlantUML engine is built into the file, so rendering needs no server and no internet access.
 - **Five shared catalogues.** Components, Handlers, Functions, Interfaces, Messages — five side-by-side lists at the top of the app. Select a Handler to see its Functions; select an Interface to see its Messages; select a Message or Function to see and edit its Parameters.
 - **Click-to-select on the canvas.** States, choice-points, transition arrows, components, handlers, and all wiring lines are clickable directly on the rendered image. Selected elements highlight in red across both views.
 - **Grouped transitions.** Multiple messages can share a single arrow for a cleaner diagram; each message row is individually selectable so you can edit or delete them one by one.
@@ -41,7 +41,7 @@ Per-component, every component carries two built-in local functions: `initialize
 - **Device specification textarea.** A free-text field for the device's overall description, used as the opening of the exported specification document.
 - **Undo / redo** for every mutating action.
 - **Save and open** `.json` project files. **Export** to `.puml`, `.png`, a Markdown transitions table, or a full device specification as either an HTML or Word document.
-- **Export full specification.** *File → Export Specification…* opens a preview of the spec rendered as a navigable HTML document — sticky sidebar TOC, every named entity hyperlinked, hover tooltips showing descriptions, embedded diagrams. Two download buttons in the modal: **Download HTML** for a self-contained single-file document (CSS inlined, diagrams inlined as SVG so they stay crisp at any zoom and their text remains searchable) and **Download .docx** for a native Word document with row-spanning tables and SVG diagrams. Both formats describe the entire device: title, device specification, device architecture diagram with component and handler summary tables, interfaces with messages and parameters, one chapter per component (with filtered context diagram, state diagram, states, choice-points, state variables, constants, transition table with actions, and local functions), one chapter per handler, and a Type definitions chapter at the end.
+- **Export full specification.** *File → Export Specification…* opens a preview of the spec rendered as a navigable HTML document — sticky sidebar TOC, every named entity hyperlinked, hover tooltips showing descriptions, embedded diagrams. Two download buttons in the modal: **Download HTML** for a self-contained single-file document (CSS inlined, diagrams inlined as SVG so they stay crisp at any zoom and their text remains searchable) and **Download .docx** for a native Word document with row-spanning tables and high-resolution diagram images. Both formats describe the entire device: title, device specification, device architecture diagram with component and handler summary tables, interfaces with messages and parameters, one chapter per component (with filtered context diagram, state diagram, states, choice-points, state variables, constants, transition table with actions, and local functions), one chapter per handler, and a Type definitions chapter at the end.
 - **Built-in user manual** under Help — the full reference is one click away.
 - **Single-file.** The entire application is one self-contained HTML file. No build step, no npm, no server. Open the file and it works.
 
@@ -53,7 +53,7 @@ Per-component, every component carries two built-in local functions: `initialize
 
 Alternatively, click the [live demo link](https://htmlpreview.github.io/?https://raw.githubusercontent.com/computerguided/stadiae/refs/heads/main/stadiae.html) above.
 
-> Stadiæ renders diagrams by sending PlantUML source to a **PlantUML server**. The default is the public server at `plantuml.com`, but you can point Stadiæ at a local server via `File → PlantUML server…` — useful for offline work, air-gapped environments, or avoiding the public server's rate limits. All editing, saving, and exporting-to-`.puml` works fully offline; only the rendered previews and the `.docx` specification export need server access. The specification export also loads its document-building library (`docx`) from unpkg.com on first use per session.
+> Stadiæ renders diagrams with the **PlantUML engine embedded in `stadiae.html`** (the official [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core) browser build), so editing, previews and exports all work offline and no diagram leaves your machine. The one remaining network dependency is the `.docx` specification export, which loads its document-building library (`docx`) from unpkg.com on first use per session.
 
 ## Optional: Claude Desktop integration
 
@@ -118,9 +118,8 @@ The format is forward-compatible within v4: optional fields are only written whe
 
 ## Limitations
 
-- **Requires a PlantUML server** for preview rendering and for the `.docx` specification export. The default is public (`plantuml.com`); you can configure a local one via `File → PlantUML server…`. Exports to `.puml` work fully offline.
+- **Diagrams are laid out with the browser's fonts**, so an exported `.puml` file rendered by another PlantUML tool can differ by a few pixels from what the canvas shows. The embedded engine outputs SVG; PNG exports are converted from the SVG in the browser.
 - **Specification export needs unpkg.com on first use** to fetch the document-building library (~600KB, cached for the rest of the session).
-- **Canvas click selection depends on CORS** — it uses a pixel-mask technique that requires the PlantUML server to send cross-origin headers. If this fails, list-based selection continues to work.
 - **No composite states** — Stadiæ covers flat state machines with choice-points and history. Nested/composite states are not supported by the current UI.
 - **No multi-select on the canvas.** Clicks are single-toggle only; multi-select is available through the side lists and transition table.
 
@@ -136,6 +135,6 @@ Released under the [MIT License](LICENSE.txt). See the `LICENSE` file for detail
 
 ## Credits
 
-Built as a GUI front-end for [PlantUML](https://plantuml.com). Diagram rendering uses the public PlantUML server by default (configurable).
+Built as a GUI front-end for [PlantUML](https://plantuml.com). Diagram rendering uses the embedded [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core) engine (PlantUML compiled to JavaScript, with [Viz.js](https://github.com/mdaines/viz-js) for the Graphviz layout). To move to a newer engine version, run `node update_plantuml_engine.mjs`.
 
 The optional Claude Desktop integration uses the [Model Context Protocol](https://modelcontextprotocol.io).

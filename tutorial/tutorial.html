@@ -8299,7 +8299,7 @@ Call `WirelessTransceiver:disable()`.</code></pre>
 <li>A progress modal appears, indicating what&#x27;s happening:
 <ul>
 <li><em>Loading document library…</em> — only the first time per session; Stadiæ fetches the <code>docx</code> library from a CDN in case you choose the Word format below.</li>
-<li><em>Rendering diagrams…</em> — the PlantUML server is contacted for each state-machine and context diagram. (For this to work, the PlantUML server must be reachable; for offline use you can point Stadiæ at a local server via <strong>File → PlantUML server…</strong>)</li>
+<li><em>Rendering diagrams…</em> — each state-machine and context diagram is rendered by Stadiæ's built-in PlantUML engine.</li>
 <li><em>Packaging document…</em> — Stadiæ assembles all the pieces into one HTML document.</li>
 </ul></li>
 <li>A <strong>preview modal</strong> opens, showing the spec rendered as HTML. It has its own sticky sidebar table of contents — click any entry to jump to that section. Scroll through to see how the model has been laid out: each component has its filtered context diagram, description, constants, state variables, state diagram, transitions table, and local functions — all on one page each.</li>

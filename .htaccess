@@ -3,3 +3,8 @@
         Header set Access-Control-Allow-Origin "*"
     </FilesMatch>
 </IfModule>
+
+# Web app manifest (installable web app)
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+</IfModule>

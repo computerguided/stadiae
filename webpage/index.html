@@ -604,7 +604,7 @@ footer.foot .links a + a { margin-left: 18px; }
       <li><a href="#reference"><span class="idx">8</span>use cases &amp; scenarios</a></li>
       <li><a href="#vcs"><span class="idx">9</span>vcs workflow</a></li>
       <li><a href="#install"><span class="idx">10</span>install</a></li>
-      <li><a href="#server"><span class="idx">11</span>server</a></li>
+      <li><a href="#rendering"><span class="idx">11</span>rendering</a></li>
       <li><a href="#claude"><span class="idx">12</span>Claude bridge</a></li>
     </ul>
 
@@ -616,8 +616,8 @@ footer.foot .links a + a { margin-left: 18px; }
       <li><a href="https://github.com/computerguided/stadiae" target="_blank" rel="noopener">github repo &#8599;</a></li>
       <li><a href="https://github.com/computerguided/stadiae/blob/main/README.md" target="_blank" rel="noopener">README.md &#8599;</a></li>
       <li><a href="https://github.com/computerguided/stadiae/blob/main/design.md" target="_blank" rel="noopener">design.md &#8599;</a></li>
-      <li><a href="https://htmlpreview.github.io/?https://raw.githubusercontent.com/computerguided/stadiae/refs/heads/main/examples/WIND.html" target="_blank" rel="noopener">example (WIND) &#8599;</a></li>
-      <li><a href="https://htmlpreview.github.io/?https://raw.githubusercontent.com/computerguided/stadiae/refs/heads/main/examples/DCSC.html" target="_blank" rel="noopener">example (DCSC) &#8599;</a></li>
+      <li><a href="examples/WIND.html">example (WIND)</a></li>
+      <li><a href="examples/DCSC.html">example (DCSC)</a></li>
     </ul>
 
     <div class="meta">
@@ -652,7 +652,7 @@ footer.foot .links a + a { margin-left: 18px; }
         <span class="sep">&middot;</span>
         <span class="badge">git-friendly JSON save format</span>
         <span class="sep">&middot;</span>
-        <span class="badge">online or local PlantUML server</span>
+        <span class="badge">built-in PlantUML engine, works offline</span>
         <span class="sep">&middot;</span>
         <span class="badge">optional Claude Desktop integration</span>
       </div>
@@ -1096,12 +1096,12 @@ footer.foot .links a + a { margin-left: 18px; }
 <span class="prompt">$</span> <span class="cmd">open</span> stadiae.html  <span class="comment"># or xdg-open, or double-click</span>
 
 <span class="comment"># that's it. no npm install, no docker pull, no account.</span>
-<span class="comment"># rendering goes through plantuml.com by default;</span>
-<span class="comment"># point to a local PlantUML server for offline use.</span></div>
+<span class="comment"># the PlantUML engine is inside the file;</span>
+<span class="comment"># rendering works offline.</span></div>
           </div>
 
           <p>
-            System requirements: a modern browser and network reachability to a PlantUML server for rendering. Exports work offline regardless &mdash; the <code>.puml</code> file generation is local.
+            System requirements: a modern browser. Editing, rendering and exports work offline; only the <code>.docx</code> specification export fetches a library from the network on first use.
           </p>
 
           <p style="margin-top:22px">
@@ -1111,35 +1111,24 @@ footer.foot .links a + a { margin-left: 18px; }
       </div>
     </section>
 
-    <!-- 9. PlantUML server -->
-    <section class="block" id="server">
+    <!-- 9. Rendering -->
+    <section class="block" id="rendering">
       <div class="sec-head">
         <div class="num"><span class="hash">#</span> 11 /// rendering</div>
-        <h2>Public server or <span class="mono-accent">your own</span>.</h2>
+        <h2>Rendered in <span class="mono-accent">your browser</span>.</h2>
       </div>
       <div class="sec-body">
         <div></div>
         <div class="content">
           <p>
-            Stadi&aelig; renders diagrams by sending PlantUML source to a PlantUML server. By default it uses the public server at <code>plantuml.com</code>, which works out of the box and requires no setup. When that's not appropriate &mdash; because you work offline, because your network blocks external services, or because you want your diagrams never to leave your machine &mdash; point Stadi&aelig; at a local PlantUML server instead.
-          </p>
-
-          <div class="code-label"><span class="dot"></span> how the request URL is built</div>
-          <pre class="code"><span class="com">// online (default)</span>
-<span class="str">"https://www.plantuml.com"</span> <span class="punct">+</span> <span class="str">"/plantuml/png/"</span> <span class="punct">+</span> <span class="id">encoded</span>
-
-<span class="com">// local</span>
-<span class="str">"http://127.0.0.1:8080"</span> <span class="punct">+</span> <span class="str">"/plantuml/png/"</span> <span class="punct">+</span> <span class="id">encoded</span></pre>
-
-          <p>
-            Choose between the two via <em>File &rarr; PlantUML server&hellip;</em>, or click the small <code>plantuml:</code> badge at the bottom-right of the canvas. The dialog has two radio options and a <em>Base URL</em> field that's only active when <em>Local</em> is selected; your choice is saved in the browser and persists across sessions.
+            Stadi&aelig; carries the PlantUML engine inside its own HTML file: the official PlantUML build, compiled to JavaScript, with the Graphviz layout included. Diagrams are rendered in your browser. There is no server to reach, nothing to install and nothing to configure &mdash; it works offline and behind any firewall.
           </p>
 
           <p>
-            Setting up a local PlantUML server on Linux takes a few minutes &mdash; step-by-step instructions are on GitHub: <a href="https://github.com/computerguided/stadiae/blob/main/local_plantuml_server.md" target="_blank" rel="noopener">local_plantuml_server.md &#8599;</a>. Once it's running, point Stadi&aelig; at its base URL (default <code>http://127.0.0.1:8080</code>) and the canvas re-renders immediately from the local server.
+            The engine draws vector graphics. The canvas shows the diagram as SVG, sharp at any size; the SVG export, the print view and the HTML specification use that SVG directly, and the PNG export and the <code>.docx</code> specification convert it in the browser.
           </p>
 
-          <div class="callout"><b>privacy.</b> with a local server, PlantUML source never leaves your machine. useful when the diagrams describe embargoed work, or when organisational policy forbids external service calls.</div>
+          <div class="callout"><b>privacy.</b> PlantUML source never leaves your machine. useful when the diagrams describe embargoed work, or when organisational policy forbids external service calls.</div>
         </div>
       </div>
     </section>
@@ -1171,7 +1160,7 @@ footer.foot .links a + a { margin-left: 18px; }
 <span class="com">// 3. Optimistic concurrency, so user edits aren't silently overwritten.</span>
 get_model <span class="punct">→</span> <span class="punct">{</span>model<span class="punct">,</span> version<span class="punct">}</span>
 replace_model<span class="punct">(</span>model<span class="punct">,</span> expectedVersion<span class="punct">)</span> <span class="punct">→</span> reject if user edited since
-get_diagram<span class="punct">(</span>scope<span class="punct">,</span> component?<span class="punct">)</span> <span class="punct">→</span> SVG rendered by your PlantUML server</pre>
+get_diagram<span class="punct">(</span>scope<span class="punct">,</span> component?<span class="punct">)</span> <span class="punct">→</span> SVG rendered by the built-in PlantUML engine</pre>
 
           <p>
             Claude only sees what the editor exposes through four tools: read the current model, read the schema reference, fetch a diagram as SVG, replace the model with strict validation. Validation runs entirely on the editor side, so design constraints stay in one place &mdash; no separate schema file to keep in sync. Setup instructions for Linux are on GitHub: <a href="https://github.com/computerguided/stadiae/blob/main/bridge-setup-linux.md" target="_blank" rel="noopener">bridge-setup-linux.md &#8599;</a>.

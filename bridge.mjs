@@ -26,7 +26,23 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
-const PORT = 7531;
+// Listening port for the browser-side WebSocket. 7531 is the default the
+// editor's Bridge dialog is pre-filled with; STADIAE_BRIDGE_PORT relocates
+// the listener (the URL in the editor's dialog must then be changed to
+// match). An unusable value falls back to the default rather than failing
+// to start.
+const DEFAULT_PORT = 7531;
+const PORT = (() => {
+  const raw = process.env.STADIAE_BRIDGE_PORT;
+  if (raw === undefined || raw === "") return DEFAULT_PORT;
+  const n = Number(raw);
+  if (Number.isInteger(n) && n >= 1 && n <= 65535) return n;
+  console.error(
+    `[stadiae-bridge] Ignoring STADIAE_BRIDGE_PORT="${raw}": not a port number. ` +
+    `Using ${DEFAULT_PORT}.`
+  );
+  return DEFAULT_PORT;
+})();
 const BROWSER_TIMEOUT_MS = 30000;
 
 // Schema document location. Defaults to a sibling file alongside this
@@ -103,8 +119,25 @@ const ICON = (() => {
 })();
 
 let browserSocket = null;
+// Requests awaiting a browser response, keyed by frame id. Each entry is
+// `{ socket, settle, timer }`: the socket the request was sent on (so a
+// disconnect can fail exactly the requests that can no longer be
+// answered), the function that resolves/rejects the caller's promise,
+// and the timeout handle to cancel once the request is settled.
 const pending = new Map();
 let nextId = 1;
+
+// Fail every request that was sent on `ws` and is still unanswered. Called
+// when that socket closes: the response can never arrive, so there is no
+// point making the caller sit out the full timeout.
+function failPendingFor(ws, message) {
+  for (const [id, entry] of pending) {
+    if (entry.socket !== ws) continue;
+    pending.delete(id);
+    clearTimeout(entry.timer);
+    entry.settle({ error: { message } });
+  }
+}
 
 // --- WebSocket side: the browser connects here ---
 //
@@ -122,14 +155,27 @@ wss.on("connection", (ws) => {
     } catch {
       return; // ignore malformed frames
     }
-    const resolver = pending.get(msg.id);
-    if (resolver) {
+    // Valid JSON is not necessarily a frame: `null`, a number, a string or
+    // an array all parse fine. Dereferencing `msg.id` on `null` would throw
+    // inside this listener and take the whole process down, so anything
+    // that is not a plain object is dropped like any other malformed frame.
+    if (msg === null || typeof msg !== "object" || Array.isArray(msg)) return;
+    const entry = pending.get(msg.id);
+    // Only the socket the request went out on may answer it. A response
+    // carrying a guessed id from some other connection is ignored.
+    if (entry && entry.socket === ws) {
       pending.delete(msg.id);
-      resolver(msg);
+      clearTimeout(entry.timer);
+      entry.settle(msg);
     }
   });
+  // A socket-level error (protocol violation, oversized frame, reset) is
+  // followed by `close`; the listener exists so the error is not left
+  // unhandled.
+  ws.on("error", () => {});
   ws.on("close", () => {
     if (browserSocket === ws) browserSocket = null;
+    failPendingFor(ws, "Browser disconnected");
   });
 });
 
@@ -152,15 +198,19 @@ wss.on("error", (err) => {
 });
 
 // Send a request to the browser and wait for the matching response.
-// Rejects on missing connection, on timeout, or if the browser reports
-// an error in its response envelope.
+// Rejects on missing connection, on timeout, if the browser disconnects
+// before answering, or if the browser reports an error in its response
+// envelope.
 function callBrowser(method, params) {
   return new Promise((resolve, reject) => {
-    if (!browserSocket) {
+    const socket = browserSocket;
+    // `readyState` 1 is OPEN. A socket that is still listed but already
+    // closing cannot carry the request, so treat it as not connected.
+    if (!socket || socket.readyState !== 1) {
       return reject(new Error("No browser connected"));
     }
     const id = nextId++;
-    pending.set(id, (msg) => {
+    const settle = (msg) => {
       if (msg.error) {
         // The browser side may attach a structured `.errors` array with
         // per-field validation detail. Preserve it on the rejected
@@ -171,14 +221,21 @@ function callBrowser(method, params) {
       } else {
         resolve(msg);
       }
-    });
-    browserSocket.send(JSON.stringify({ id, method, params }));
-    setTimeout(() => {
+    };
+    const timer = setTimeout(() => {
       if (pending.has(id)) {
         pending.delete(id);
         reject(new Error("Browser timeout"));
       }
     }, BROWSER_TIMEOUT_MS);
+    pending.set(id, { socket, settle, timer });
+    try {
+      socket.send(JSON.stringify({ id, method, params }));
+    } catch (err) {
+      pending.delete(id);
+      clearTimeout(timer);
+      reject(new Error("No browser connected"));
+    }
   });
 }
 
@@ -291,9 +348,9 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
         "\"component\". " +
         "When showing a diagram to the user, prefer rendering the SVG inline rather than dumping the markup as text. " +
         "Diagram SVGs can be several kilobytes; the inline content is what the user wants to see. " +
-        "If the user has not configured a PlantUML server, or the configured one is unreachable, this call returns " +
-        "an error explaining what went wrong — the diagram cannot be rendered without it. The same server powers " +
-        "the editor's canvas preview, so any failure here likely also breaks live editing. " +
+        "The diagram is rendered by the PlantUML engine built into the editor. If rendering fails, this call returns " +
+        "an error explaining what went wrong. The same engine powers the editor's canvas preview, so any failure " +
+        "here likely also breaks live editing. " +
         "Read-only: does not modify the model or its version.",
       inputSchema: {
         type: "object",
@@ -516,6 +573,9 @@ function connectionMessage(err) {
   }
   if (raw.includes("Browser timeout")) {
     return "Stadiæ did not respond in time. Check that the editor tab is still open and active.";
+  }
+  if (raw.includes("Browser disconnected")) {
+    return "Stadiæ disconnected before it could answer. Check that the editor tab is still open and its bridge indicator shows connected, then try again.";
   }
   return raw;
 }

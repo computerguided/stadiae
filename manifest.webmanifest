@@ -1,0 +1,20 @@
+{
+  "name": "Stadiæ - State Diagram Editor",
+  "short_name": "Stadiæ",
+  "description": "A state diagram editor for embedded systems. Runs entirely in the browser; no account, no server.",
+  "id": "./stadiae.html",
+  "start_url": "./stadiae.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#1e2230",
+  "theme_color": "#1e2230",
+  "categories": ["productivity", "developer", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png",          "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png",          "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/stadiae-app.svg",       "sizes": "any",     "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

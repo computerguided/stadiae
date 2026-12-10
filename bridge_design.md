@@ -186,7 +186,7 @@ The error returned on a version mismatch carries `errors: [{ path: "expectedVers
 
 The bridge runs a `WebSocketServer` listening on `127.0.0.1:7531`. The listener accepts any incoming connection from `localhost` and ignores network interfaces — the server is not reachable from outside the machine.
 
-The port number is hardcoded. The browser side must use the same port; configuring it is a deferred concern.
+The port defaults to `7531` and can be relocated with the `STADIAE_BRIDGE_PORT` environment variable (see *Configuration*). The browser side must use the same port — the URL in the editor's Bridge dialog has to be changed to match.
 
 ### Single-connection model
 
@@ -222,7 +222,7 @@ The browser → bridge direction uses response frames:
 { "id": 17, "error": { "message": "..." } }
 ```
 
-`id` is a monotonically increasing integer assigned by the bridge. The browser must echo it on the response so the bridge can match the response to the originating request. Frames without a matching pending `id` are silently dropped; frames that fail to parse as JSON are silently dropped.
+`id` is a monotonically increasing integer assigned by the bridge. The browser must echo it on the response so the bridge can match the response to the originating request. Frames without a matching pending `id` are silently dropped, as are frames that fail to parse as JSON and frames that parse to something other than a JSON object (`null`, a number, a string, an array). A response is only accepted from the socket its request was sent on.
 
 The shape is intentionally JSON-RPC-like without claiming JSON-RPC compliance — there is no `jsonrpc: "2.0"` field, no batch support, no notifications. The protocol is just enough to support correlated request/response over a WebSocket.
 
@@ -230,19 +230,19 @@ The shape is intentionally JSON-RPC-like without claiming JSON-RPC compliance �
 
 Bridge-side helper that sends a request and returns a Promise resolving to the response (or rejecting on error). Mechanics:
 
-1. If `browserSocket` is null, reject immediately with `"No browser connected"`.
-2. Allocate a fresh `id` (`nextId++`), register a resolver in the `pending` map keyed by that `id`.
+1. If `browserSocket` is null (or no longer open), reject immediately with `"No browser connected"`.
+2. Allocate a fresh `id` (`nextId++`) and register an entry in the `pending` map keyed by that `id`. The entry records the socket the request goes out on, the function that settles the caller's promise, and the timeout handle.
 3. Send `{ id, method, params }` over the WebSocket.
-4. Schedule a 30-second timeout; if the resolver has not been invoked by then, delete it from `pending` and reject with `"Browser timeout"`.
-5. When a response arrives, the WebSocket `message` handler looks up the resolver by `id`, removes it, and invokes it with the parsed message. If the message contains an `error` field, the resolver rejects; otherwise it resolves with the full message.
+4. Schedule a 30-second timeout; if the entry is still pending by then, delete it and reject with `"Browser timeout"`.
+5. When a response arrives, the WebSocket `message` handler looks up the entry by `id`, removes it, cancels its timeout, and settles it with the parsed message. If the message contains an `error` field, the promise rejects; otherwise it resolves with the full message.
 
 The 30-second timeout is a safety net. Expected round-trip latency is milliseconds; a 30-second wait indicates the browser hung, the tab was navigated away, or a debugger paused execution. The bridge does not retry — failure is final and reported back through the error path.
 
 ### Browser disconnect handling
 
-When the WebSocket emits `close`, the bridge clears `browserSocket` if it still points at the closing socket. Any requests already pending against that socket will time out at the 30-second mark and surface as `"Browser timeout"` errors. There is no proactive cancellation of pending work, no reconnection logic, no buffering of requests for a future browser connection.
+When the WebSocket emits `close`, the bridge clears `browserSocket` if it still points at the closing socket, and immediately rejects every request still pending against that socket with `"Browser disconnected"` — the response can no longer arrive, so there is nothing to wait for. There is no reconnection logic and no buffering of requests for a future browser connection.
 
-A user-visible consequence: if the user closes the editor tab while Claude is mid-call, they will see the error roughly 30 seconds later. Acceptable for now.
+A user-visible consequence: if the user closes the editor tab while Claude is mid-call, the tool call fails straight away with a message saying the editor disconnected, rather than after the 30-second timeout.
 
 ## Error mapping
 
@@ -252,6 +252,7 @@ The bridge translates raw connection-layer errors into user-facing prose before 
 |--------------------------------|--------------------------------------------------------------------------------------------------------------|
 | `"No browser connected"`       | *Stadiæ is not connected. Open the Stadiæ editor in your browser so it can connect to this bridge.*           |
 | `"Browser timeout"`            | *Stadiæ did not respond in time. Check that the editor tab is still open and active.*                        |
+| `"Browser disconnected"`       | *Stadiæ disconnected before it could answer. Check that the editor tab is still open and its bridge indicator shows connected, then try again.* |
 | anything else                  | *(passed through with the original message)*                                                                  |
 
 The translation matters because Claude passes these messages through to the user verbatim. A user who installed the bridge needs to know what to do, not what went wrong technically. *"WebSocket connection refused on 127.0.0.1:7531"* is correct but unactionable; *"Open the Stadiæ editor in your browser"* tells them the next step.
@@ -285,21 +286,21 @@ A `shutdown()` helper is wired to all three. It closes the `WebSocketServer` (re
 
 If the bridge fails to start because the port is already in use (a stray older process, or a manually-launched instance), the `WebSocketServer` `error` event is caught and the bridge exits with code 1 after writing a friendly diagnostic line to stderr. That line surfaces in Claude Desktop's MCP logs and tells the user how to find and stop the stale process.
 
-The browser connection lifecycle is independent. The browser opens its WebSocket when `stadiae.html` loads (and tries again on a backoff if the bridge is not yet running). It closes the WebSocket on page unload. A bridge restart while the editor is open will appear to the browser as a connection drop, and the browser is responsible for reconnecting.
+The browser connection lifecycle is independent. The browser opens its WebSocket when the user clicks **Connect** in the editor's Bridge dialog — never automatically on page load — and from then on retries on a backoff whenever the connection drops. It closes the WebSocket on page unload. A bridge restart while the editor is open will appear to the browser as a connection drop, and the browser is responsible for reconnecting.
 
 ## Configuration
 
-Two values are hardcoded:
+One value is hardcoded:
 
-- **Listening port** — `7531`, defined as `const PORT`. Change to relocate the listener; the browser side must agree.
 - **Browser request timeout** — `30000` ms, defined as `BROWSER_TIMEOUT_MS`. Change with care: too short and slow networks (or paused tabs) generate spurious errors; too long and a hung browser blocks tool calls for longer than the user will tolerate.
 
-Two values are overridable via environment variable:
+Three values are overridable via environment variable:
 
+- **`STADIAE_BRIDGE_PORT`** — the listening port for the browser-side WebSocket. Defaults to `7531`. The URL in the editor's Bridge dialog must be changed to match. A value that is not a valid port number is ignored with a warning on stderr.
 - **`STADIAE_SCHEMA_PATH`** — path to the `stadiae-v4` reference document served by the resource and the `get_schema` tool. Defaults to `stadiae_mcp_instructions.md` next to `bridge.mjs`. Override only for non-standard layouts.
 - **`STADIAE_USE_CASES_PATH`** — path to the use-cases catalogue served by the resource and the `get_use_cases` tool. Defaults to `use-cases.html` next to `bridge.mjs`. Override only for non-standard layouts.
 
-The port and timeout are not currently exposed as environment variables. Worth introducing if multiple users want different ports or if integration tests need shorter timeouts.
+The timeout is not currently exposed as an environment variable. Worth introducing if integration tests need a shorter one.
 
 ## Threat model and safety
 
@@ -410,9 +411,9 @@ Symptoms: Claude Desktop shows the bridge connected; `pgrep -af bridge.mjs` show
 
 Most likely causes:
 
-1. **Wrong URL in the dialog.** The default is `ws://127.0.0.1:7531`. Verify the protocol scheme (`ws://`, not `http://`) and the port matches the bridge's `PORT` constant.
+1. **Wrong URL in the dialog.** The default is `ws://127.0.0.1:7531`. Verify the protocol scheme (`ws://`, not `http://`) and the port matches the one the bridge listens on (`7531` unless `STADIAE_BRIDGE_PORT` is set).
 
-2. **A different process holds the port.** `ss -lnt | grep 7531` should show the bridge listening. If something else is using the port, change `PORT` in `bridge.mjs` and the URL in the dialog to match.
+2. **A different process holds the port.** `ss -lnt | grep 7531` should show the bridge listening. If something else is using the port, set `STADIAE_BRIDGE_PORT` to a free one and change the URL in the dialog to match.
 
 3. **Browser security restriction.** Stadiæ served from a `file://` URL or over HTTPS connecting to a `ws://` URL can run into mixed-content blocks. The console (browser DevTools) will say so. Serving Stadiæ from HTTP locally usually clears this.
 
@@ -458,5 +459,5 @@ Fix: ask Claude to re-fetch (*"check the model again"*). If the issue is recurri
 - **No request cancellation.** Once a request is sent to the browser, the bridge will wait for either a response or the timeout. There is no way for Claude to cancel an in-flight call.
 - **No multi-tab support.** Last connection wins. See Single-connection model.
 - **No streaming.** Every tool returns one result. Long-running operations would have to be modelled as poll-and-fetch.
-- **No persistence.** Bridge state is in-memory; restarting the bridge loses pending requests (and the browser will see them time out).
+- **No persistence.** Bridge state is in-memory; restarting the bridge loses pending requests.
 - **No metrics.** No request count, no latency tracking, no error rate. Worth adding when there is a question to answer with them.
