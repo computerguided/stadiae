@@ -656,7 +656,7 @@ Per-list editors / deleters: every list has its own `editSelected{Type}` and `de
 
 ### 8.5 Save
 
-A single, simple predicate: enabled only when the file has been saved at least once (`Model.savedFilename !== null`) **and** there are unsaved edits (`Model.dirty === true`). Save As is always available.
+A single, simple predicate: enabled only when the file has been saved at least once (`Model.savedFilename !== null`) **and** there are unsaved edits (`Model.dirty === true`). Save As is always available. Where the File System Access API exists, a model restored from the autosave draft has a filename but no file handle, so its first Save opens the save dialog (§12.1).
 
 ### 8.6 Keyboard-driven editing
 
@@ -889,7 +889,16 @@ Files are saved as JSON with a top-level `format: "stadiae-v4"` tag. `buildSeria
 
 **Format tolerance.** The loader rejects anything other than `format: "stadiae-v4"` with a clear error. Within v4, every post-initial field is optional: a file without a `handlers` array loads with `Model.handlers = []`; a file without `deviceName` loads with the default `"Device"`. This schema tolerance is *forward*-compat — a v4 file from any point in v4's history loads cleanly — not backward-compat across format versions. The pre-v4 formats (`stadiae-v1`, the old single-component format, `stadiae-v2`, the first multi-component format, and `stadiae-v3`, the previous System-vocabulary format) are no longer supported; files saved under those tags must be loaded in an older build of Stadiæ and re-saved.
 
-Save/Save-As uses a `showPrompt` for filenames rather than the native `<input type="file">` save dialog (which browsers don't expose to JS). The file is generated as a `Blob` and downloaded via a programmatic `<a>` click. Open uses a hidden `<input type="file">` triggered by the menu item; the user's selection is read with `FileReader` and parsed.
+**Where files live.** Open and Save work on real files at a location of the user's choosing, through the File System Access API, when `fsaSupported()` is true (Chromium browsers). The API's calls are made from the user's click or keystroke, as the browser requires.
+
+- *Open* calls `showOpenFilePicker`, reads the file, and passes the `FileSystemFileHandle` to `applyLoadedModel(data, name, handle)`, which stores it in the module-level `currentFileHandle`.
+- *Save* writes to `currentFileHandle` through `createWritable()` (`saveToHandle`) — in place, no download. It checks `queryPermission`/`requestPermission` for `readwrite` first, since a handle from the open picker is read-only until the user agrees. With no handle (new diagram, a model opened from a URL, a draft restored after a reload) Save falls through to Save As.
+- *Save As* calls `showSaveFilePicker`, writes to the returned handle, and adopts it. Both pickers open in the folder of the last file opened or saved: its handle is stored in IndexedDB (`rememberPickedHandle`, database `stadiae-files`), mirrored in `lastPickedHandle` at startup so the picker is still called synchronously from the user's click, and passed as `startIn` (`pickerLocation()`), so this holds across browser sessions — convenient when the models live in a git working copy. Before any file has been used, or when storage is unavailable, the pickers pass `id` instead and leave the remembering to the browser.
+- Errors: `AbortError` (user cancelled) is silent. If a Save fails because the file was moved or became unwritable, an alert is followed by Save As; a declined permission prompt only reports. `SecurityError` (the pickers are blocked, e.g. in a sandboxed frame) falls back to the classic paths below.
+- The handle is deliberately **not** in `Model`: it cannot be serialised, so it is absent from snapshots, undo history and the localStorage draft. `currentFileHandle` is reset wherever `Model.savedFilename` is cleared, and set to `null` when a model is loaded from a URL or from the fallback `<input>`. Persisting handles in IndexedDB, so that a draft restore keeps its file, is a possible extension.
+- A successful write shows a short `Saved <name>` notice (the `restored-banner` styling), since an in-place write has no browser UI of its own.
+
+**Fallback.** Without the API (Firefox, Safari) the original behaviour remains: Save-As uses a `showPrompt` for the filename, and the file is generated as a `Blob` and downloaded via a programmatic `<a>` click (`downloadJSON`); Save repeats that download under the remembered name. Open uses a hidden `<input type="file">` triggered by the menu item; the user's selection is read with `FileReader` and parsed. Both routes share `loadModelFromFileText()`.
 
 The "unsaved edits" dialog gates both New and Open — if `Model.dirty`, the user is asked to confirm discarding.
 

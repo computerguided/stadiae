@@ -4084,6 +4084,7 @@ function showRestoredBanner() {
     History.past = []; History.future = [];
     Model.dirty = false;
     Model.savedFilename = null;
+    currentFileHandle = null;
     Model.version++;
     refresh();
   };
@@ -12092,6 +12093,7 @@ function newDiagram(skipConfirm) {
       History.past = []; History.future = [];
       Model.dirty = false;
       Model.savedFilename = null;
+      currentFileHandle = null;
       // The model was replaced wholesale: anything a bridge client
       // read before this point is stale.
       Model.version++;
@@ -12142,10 +12144,140 @@ function resetModel(componentName) {
   Model.activeView = "component";
 }
 
+// ---------- Local file access (File System Access API) ----------
+// In browsers that support it (Chromium: Chrome, Edge, Opera, Brave) Open
+// and Save work on real files at a location of the user's choosing: Open
+// remembers the file's handle and Save writes back to the same file, in
+// place, with no download. That makes a git working copy a natural place
+// to keep models. Elsewhere (Firefox, Safari) the original behaviour
+// remains: Open reads through a hidden <input type="file">, Save asks for
+// a name and downloads a copy.
+//
+// The handle lives outside Model on purpose: it cannot be serialised, so
+// it is not part of snapshots, undo history or the localStorage draft. A
+// draft restored after a reload therefore has a filename but no handle,
+// and its first Save asks for a location again.
+let currentFileHandle = null;
+function fsaSupported() {
+  return typeof window.showOpenFilePicker === "function"
+      && typeof window.showSaveFilePicker === "function";
+}
+// Where the pickers open. The handle of the last file opened or saved is
+// kept in IndexedDB (handles survive structured cloning) and passed as
+// `startIn`, which opens the picker in that file's folder — also in a new
+// browser session, so repeated Open/Save stays in the repository folder.
+// It is mirrored in `lastPickedHandle` because the picker must be called
+// synchronously from the user's click; an IndexedDB read in between could
+// outlast the browser's user-activation window. Until a file has been
+// used (or if storage is unavailable) the picker falls back to `id`, which
+// asks the browser to remember the folder itself.
+const FSA_PICKER_ID = "stadiae-models";
+let lastPickedHandle = null;
+
+function withHandleStore(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("stadiae-files", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("handles");
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction("handles", mode);
+      const r = fn(tx.objectStore("handles"));
+      tx.oncomplete = () => { db.close(); resolve(r.result); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+function pickerLocation() {
+  return lastPickedHandle ? { startIn: lastPickedHandle } : { id: FSA_PICKER_ID };
+}
+
+function rememberPickedHandle(handle) {
+  lastPickedHandle = handle;
+  // Best effort: private mode or disabled storage just means the folder
+  // is remembered for this session only.
+  try { withHandleStore("readwrite", s => s.put(handle, "last")).catch(() => {}); }
+  catch (_) {}
+}
+
+function loadLastPickedHandle() {
+  try {
+    withHandleStore("readonly", s => s.get("last"))
+      .then(h => { if (h && !lastPickedHandle) lastPickedHandle = h; })
+      .catch(() => {});
+  } catch (_) {}
+}
+
+function modelFileText() {
+  return JSON.stringify(buildSerializedModel(), null, 2);
+}
+
+// Brief confirmation near the top of the canvas. A download used to give
+// the browser's own feedback; an in-place write gives none.
+function showSavedNotice(filename) {
+  const panel = document.getElementById("canvas-panel");
+  if (!panel) return;
+  panel.querySelectorAll(".restored-banner.saved-notice").forEach(n => n.remove());
+  const banner = document.createElement("div");
+  banner.className = "restored-banner saved-notice";
+  const msg = document.createElement("span");
+  msg.className = "msg";
+  msg.textContent = "Saved " + filename;
+  banner.appendChild(msg);
+  panel.appendChild(banner);
+  setTimeout(() => { if (banner.parentNode) banner.parentNode.removeChild(banner); }, 2500);
+}
+
+// Write the current model to `handle`, then adopt it as the current file.
+async function saveToHandle(handle) {
+  if (handle.queryPermission) {
+    let perm = await handle.queryPermission({ mode: "readwrite" });
+    if (perm !== "granted") perm = await handle.requestPermission({ mode: "readwrite" });
+    if (perm !== "granted") {
+      const e = new Error("Permission to write to the file was not granted.");
+      e.name = "NotAllowedError";
+      throw e;
+    }
+  }
+  const writable = await handle.createWritable();
+  try {
+    await writable.write(modelFileText());
+    await writable.close();
+  } catch (err) {
+    try { await writable.abort(); } catch (_) {}
+    throw err;
+  }
+  currentFileHandle = handle;
+  rememberPickedHandle(handle);
+  Model.savedFilename = handle.name;
+  Model.dirty = false;
+  refresh();
+  showSavedNotice(handle.name);
+}
+
 function saveAs() {
   const base = Model.savedFilename
     ? (Model.savedFilename.endsWith(".json") ? Model.savedFilename : Model.savedFilename + ".json")
     : (nameToFilename(Component.name) || "diagram") + ".json";
+  if (fsaSupported()) {
+    window.showSaveFilePicker({
+      ...pickerLocation(),
+      suggestedName: base,
+      types: [{ description: "Stadiæ model (JSON)", accept: { "application/json": [".json"] } }]
+    }).then(handle => saveToHandle(handle).catch(reportSaveError))
+      .catch(err => {
+        if (err && err.name === "AbortError") return;       // user cancelled
+        if (err && err.name === "SecurityError") { saveAsDownload(base); return; } // e.g. sandboxed iframe
+        reportSaveError(err);
+      });
+    return;
+  }
+  saveAsDownload(base);
+}
+
+// The original Save As: ask for a name, then download a copy.
+function saveAsDownload(base) {
   showPrompt("Save As", "File name:", base, null, (filename) => {
     downloadJSON(filename);
     Model.savedFilename = filename.endsWith(".json") ? filename : filename + ".json";
@@ -12153,7 +12285,24 @@ function saveAs() {
     refresh();
   });
 }
+
+function reportSaveError(err) {
+  showAlert("Could not save", (err && err.message) || String(err));
+}
+
 function save() {
+  if (fsaSupported()) {
+    if (!currentFileHandle) { saveAs(); return; }
+    saveToHandle(currentFileHandle).catch(err => {
+      // The user declined the permission prompt: leave things as they are.
+      if (err && err.name === "NotAllowedError") { reportSaveError(err); return; }
+      // The file was moved, deleted or became unwritable: offer a new place.
+      showAlert("Could not save",
+        ((err && err.message) || String(err)) + " Choose a new location for the file.",
+        () => saveAs());
+    });
+    return;
+  }
   if (!Model.savedFilename) { saveAs(); return; }
   downloadJSON(Model.savedFilename);
   Model.dirty = false;
@@ -16535,24 +16684,55 @@ function exportSVG() {
 }
 
 function openFile() {
-  const doOpen = () => document.getElementById("file-input").click();
+  const doOpen = () => {
+    if (fsaSupported()) openFileWithPicker();
+    else document.getElementById("file-input").click();
+  };
   if (Model.dirty) {
     showConfirm("Unsaved edits", "Discard unsaved edits and open another file?",
       doOpen, () => {});
   } else doOpen();
 }
+
+// Parse text from a local file and make it the current model. `handle` is
+// the file's handle when it was picked through the File System Access API
+// (so Save can write back to it), or null for the <input type="file"> path.
+function loadModelFromFileText(text, filename, handle) {
+  try {
+    const data = JSON.parse(text);
+    applyLoadedModel(data, filename, handle);
+  } catch (err) {
+    showAlert("Error", "The selected diagram is faulty: " + err.message);
+  }
+}
+
+function openFileWithPicker() {
+  window.showOpenFilePicker({
+    ...pickerLocation(),
+    multiple: false,
+    types: [{
+      description: "Stadiæ model",
+      accept: { "application/json": [".json"], "text/plain": [".puml", ".txt"] }
+    }]
+  }).then(async ([handle]) => {
+    rememberPickedHandle(handle);
+    const file = await handle.getFile();
+    loadModelFromFileText(await file.text(), file.name, handle);
+  }).catch(err => {
+    if (err && err.name === "AbortError") return;           // user cancelled
+    if (err && err.name === "SecurityError") {              // e.g. sandboxed iframe
+      document.getElementById("file-input").click();
+      return;
+    }
+    showAlert("Error", "Could not open the file: " + ((err && err.message) || err));
+  });
+}
+
 document.getElementById("file-input").addEventListener("change", e => {
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      const data = JSON.parse(reader.result);
-      applyLoadedModel(data, file.name);
-    } catch (err) {
-      showAlert("Error", "The selected diagram is faulty: " + err.message);
-    }
-  };
+  reader.onload = () => loadModelFromFileText(reader.result, file.name, null);
   reader.readAsText(file);
   e.target.value = "";
 });
@@ -16703,7 +16883,7 @@ function fetchAndLoadModel(url) {
 // Shared post-parse model application. Called by both the local-file
 // reader and the URL fetcher once they have a parsed JSON object and a
 // suggested filename for subsequent Save operations.
-function applyLoadedModel(data, suggestedFilename) {
+function applyLoadedModel(data, suggestedFilename, fileHandle = null) {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new Error("the file does not contain a Stadiæ model (expected a JSON object)");
   }
@@ -16739,6 +16919,7 @@ function applyLoadedModel(data, suggestedFilename) {
   History.past = []; History.future = [];
   Model.dirty = false;
   Model.savedFilename = suggestedFilename;
+  currentFileHandle = fileHandle;   // null when opened from a URL or <input>
   Model.version++;
   refresh();
 }
@@ -17164,6 +17345,7 @@ function restoreFromDraft(payload) {
   Selection.clearAll();
   History.past = []; History.future = [];
   Model.savedFilename = payload.savedFilename || null;
+  currentFileHandle = null;   // handles can't be stored in the draft
   // If the draft was saved in a dirty state, restore as dirty. If it was
   // saved right after a disk-save, restore as clean.
   Model.dirty = !!payload.dirty;
@@ -18090,6 +18272,7 @@ document.addEventListener("keydown", e => {
 
 // ---------- Bootstrap ----------
 loadBridgeConfig();
+loadLastPickedHandle();
 updateBridgeStatus();
 initActionPanel();
 initStepsPanel();
@@ -18118,6 +18301,7 @@ resetModel("Component Name");
     History.past = []; History.future = [];
     Model.dirty = false;
     Model.savedFilename = null;
+    currentFileHandle = null;
   }
 })();
 

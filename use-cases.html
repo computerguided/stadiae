@@ -761,12 +761,12 @@ footer.foot a:hover { color: var(--accent); }
 <p class="lbl"><strong>Sequence.</strong></p>
 <ol class="seq"><li>The User chooses <em>File → Open</em> (or presses <code>Ctrl+O</code>).</li>
 <li>If the current diagram has unsaved edits, Stadiæ asks whether they should be discarded. The User confirms.</li>
-<li>The browser's file picker opens. The User selects the <code>.json</code> file and confirms.</li>
+<li>The browser's file picker opens. The User selects the <code>.json</code> file and confirms. In browsers that support direct file access (Chrome, Edge and other Chromium-based browsers) Stadiæ keeps a reference to the chosen file, wherever it lives — for example in a git working copy; the picker opens in the folder of the file last opened or saved, also after the browser has been restarted.</li>
 <li>If the file is not a <code>stadiae-v4</code> Stadiæ file, an error dialog explains the rejection and the use case ends.</li>
 <li>Otherwise Stadiæ loads everything from the file: components, handlers, interfaces and messages, connections, type definitions, the Device Specification, descriptions, and transition action notes. Built-in entries (the <code>Timer</code> and <code>Logical</code> interfaces, the <code>TimerHandler</code>, etc.) are always present and are restored on top. Any wiring entry that points to something that no longer exists is silently dropped.</li>
 <li>The view is set to <strong>Device view</strong> — Stadiæ deliberately presents the device diagram first when a file opens, so the User sees an overview of the loaded file before drilling into any one component. The first component in the file becomes the active one. Nothing is selected. The undo and redo history is cleared. The diagram is marked clean, with the opened file as its associated filename.</li>
 <li>The canvas shows the device diagram.</li></ol>
-<p class="lbl-post"><span class="lbl-tag">Postcondition.</span> The editor reflects the file's contents. Subsequent <em>Save</em> actions write to the same filename without prompting.</p>
+<p class="lbl-post"><span class="lbl-tag">Postcondition.</span> The editor reflects the file's contents. Subsequent <em>Save</em> actions write back to the same file without prompting (in browsers without direct file access: they download a file under the same name).</p>
 </article>
 <article class="uc" id="uc-1.3"><header class="uc-head"><span class="uc-id" aria-label="Scenario 1.3"><span class="uc-id-tag">scenario</span><span class="uc-id-num">1.3</span></span><h3 class="uc-title">Open a file from a URL</h3><a class="uc-permalink" href="#uc-1.3" aria-label="Permalink">#</a></header>
 <p class="lbl-pre"><span class="lbl-tag">Precondition.</span> The User has the URL of a publicly fetchable Stadiæ <code>.json</code> file, served by a host that allows cross-origin browser fetches (e.g. <code>raw.githubusercontent.com</code>).</p>
@@ -776,24 +776,24 @@ footer.foot a:hover { color: var(--accent); }
 <li>A dialog asks for the URL. The User pastes the URL and confirms. If the URL is a <code>github.com/.../blob/...</code> URL, Stadiæ rewrites it to its raw equivalent automatically.</li>
 <li>Stadiæ fetches the file. If the fetch fails because the host doesn't permit cross-origin browser access, the error dialog suggests trying a host that does; other failures are reported verbatim. The use case ends.</li>
 <li>The fetched file is loaded with the same logic as <em><a class="uc-ref" href="#uc-1.2">Scenario&nbsp;1.2</a> (Open a file from disk)</em> steps 4–7, with the view set to <em>Device</em>. The associated filename is taken from the last segment of the URL (or <code>diagram.json</code> if the URL doesn't end in <code>.json</code>).</li></ol>
-<p class="lbl-post"><span class="lbl-tag">Postcondition.</span> The editor reflects the fetched file. Subsequent <em>Save</em> actions write to the URL-derived filename without prompting.</p>
+<p class="lbl-post"><span class="lbl-tag">Postcondition.</span> The editor reflects the fetched file. It has no file on disk yet: the first <em>Save</em> asks where to put it (<a class="uc-ref" href="#uc-1.5">Scenario&nbsp;1.5</a>), suggesting the URL-derived filename. In browsers without direct file access, <em>Save</em> downloads a file under that name without prompting.</p>
 </article>
 <article class="uc" id="uc-1.4"><header class="uc-head"><span class="uc-id" aria-label="Scenario 1.4"><span class="uc-id-tag">scenario</span><span class="uc-id-num">1.4</span></span><h3 class="uc-title">Save the current diagram</h3><a class="uc-permalink" href="#uc-1.4" aria-label="Permalink">#</a></header>
 <p class="lbl-pre"><span class="lbl-tag">Precondition.</span> The User wishes to persist the current diagram to disk. The diagram may or may not already have an associated filename (from a previous <em>Open</em> or <em>Save As</em>).</p>
 <p class="lbl"><strong>Sequence.</strong></p>
 <ol class="seq"><li>The User chooses <em>File → Save</em> (or presses <code>Ctrl+S</code>, or clicks the toolbar <em>Save</em> button — the toolbar button is enabled only when there is both an associated filename and unsaved edits).</li>
 <li>If there is no associated filename, the use case continues as <em><a class="uc-ref" href="#uc-1.5">Scenario&nbsp;1.5</a> (Save As...)</em>.</li>
-<li>Otherwise, the browser downloads the diagram as a <code>.json</code> file under the associated filename. The file contains everything the editor knows about the diagram; built-in entries and unset optional fields are omitted to keep the file compact.</li>
+<li>Otherwise Stadiæ writes the diagram as <code>.json</code> to the file it was opened from or last saved to, replacing its contents in place, and briefly shows <em>Saved &lt;filename&gt;</em>. If the browser asks for permission to write to the file, the User allows it. If the file has been moved or deleted, Stadiæ reports this and offers <em><a class="uc-ref" href="#uc-1.5">Scenario&nbsp;1.5</a> (Save As...)</em>. In browsers without direct file access, the browser downloads the diagram under the associated filename instead. The file contains everything the editor knows about the diagram; built-in entries and unset optional fields are omitted to keep the file compact.</li>
 <li>The diagram is marked as having no unsaved edits.</li></ol>
-<p class="lbl-post"><span class="lbl-tag">Postcondition.</span> A <code>.json</code> file is on disk. The browser's "leave page?" warning will no longer appear unless the User makes new edits.</p>
+<p class="lbl-post"><span class="lbl-tag">Postcondition.</span> The <code>.json</code> file on disk (or the downloaded copy) holds the current diagram. The browser's "leave page?" warning will no longer appear unless the User makes new edits.</p>
 </article>
 <article class="uc" id="uc-1.5"><header class="uc-head"><span class="uc-id" aria-label="Scenario 1.5"><span class="uc-id-tag">scenario</span><span class="uc-id-num">1.5</span></span><h3 class="uc-title">Save under a new filename</h3><a class="uc-permalink" href="#uc-1.5" aria-label="Permalink">#</a></header>
 <p class="lbl-pre"><span class="lbl-tag">Precondition.</span> The User has any diagram, saved or unsaved.</p>
 <p class="lbl"><strong>Sequence.</strong></p>
 <ol class="seq"><li>The User chooses <em>File → Save As...</em>.</li>
-<li>The browser's save-file dialog opens. The User picks a filename ending in <code>.json</code> and confirms.</li>
-<li>The browser writes the file as in <em><a class="uc-ref" href="#uc-1.4">Scenario&nbsp;1.4</a></em> step 3.</li>
-<li>The new filename becomes the diagram's associated filename for subsequent <em>Save</em> actions.</li></ol>
+<li>The browser's save-file dialog opens. The User picks a folder and a filename ending in <code>.json</code> and confirms. (In browsers without direct file access, Stadiæ asks for a filename in its own dialog instead.) Cancelling the dialog ends the use case without changes.</li>
+<li>Stadiæ writes the file as in <em><a class="uc-ref" href="#uc-1.4">Scenario&nbsp;1.4</a></em> step 3.</li>
+<li>The chosen file becomes the diagram's associated file for subsequent <em>Save</em> actions.</li></ol>
 <p class="lbl-post"><span class="lbl-tag">Postcondition.</span> The <code>.json</code> file exists on disk. The diagram has no unsaved edits.</p>
 </article>
 <article class="uc" id="uc-1.6"><header class="uc-head"><span class="uc-id" aria-label="Scenario 1.6"><span class="uc-id-tag">scenario</span><span class="uc-id-num">1.6</span></span><h3 class="uc-title">Restore an autosaved draft after browser closure</h3><a class="uc-permalink" href="#uc-1.6" aria-label="Permalink">#</a></header>
