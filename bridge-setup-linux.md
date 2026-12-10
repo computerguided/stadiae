@@ -65,7 +65,7 @@ mkdir -p ~/.config/Claude/logs
 
 - **Node.js**, version 20 or newer. Verify with `node --version`. If you don't have it, install it from your distro's package manager (`sudo apt install nodejs npm` on Debian/Ubuntu) or from [nodejs.org](https://nodejs.org).
 - **Claude Desktop**. See the section above; the rest of this guide assumes it is installed and has been launched at least once.
-- **Stadiæ**. Either the local `stadiae.html` file or the [hosted version](https://htmlpreview.github.io/?https://raw.githubusercontent.com/computerguided/stadiae/refs/heads/main/stadiae.html). Both work.
+- **Stadiæ**. Either the local `stadiae.html` file or the [hosted version](https://www.stadiae.com/stadiae.html). Both work.
 
 ## Install the bridge
 

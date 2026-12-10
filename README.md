@@ -2,7 +2,7 @@
 
 A lightweight, zero-install graphical editor for [PlantUML](https://plantuml.com) state diagrams of functional components, running entirely in your browser.
 
-**🚀 [Try it live](https://htmlpreview.github.io/?https://raw.githubusercontent.com/computerguided/stadiae/refs/heads/main/stadiae.html)**
+**🚀 [Try it live](https://www.stadiae.com/stadiae.html)**
 
 ---
 
@@ -51,7 +51,7 @@ Per-component, every component carries two built-in local functions: `initialize
 2. Open `stadiae.html` in any modern browser.
 3. That's it — start editing.
 
-Alternatively, click the [live demo link](https://htmlpreview.github.io/?https://raw.githubusercontent.com/computerguided/stadiae/refs/heads/main/stadiae.html) above.
+Alternatively, click the [live demo link](https://www.stadiae.com/stadiae.html) above.
 
 > Stadiæ renders diagrams with the **PlantUML engine embedded in `stadiae.html`** (the official [`@plantuml/core`](https://www.npmjs.com/package/@plantuml/core) browser build), so editing, previews and exports all work offline and no diagram leaves your machine. The one remaining network dependency is the `.docx` specification export, which loads its document-building library (`docx`) from unpkg.com on first use per session.
 
@@ -90,8 +90,8 @@ The **complete manual** is available inside the app under `Help → User Manual`
 
 Two worked examples ship with the repository:
 
-- **WIND** — *Wireless Interactive Networked Display*. A hardware-oriented device with three components (`ServerConnector`, `DeviceStatusController`, `UiController`), five handlers (`WirelessTransceiver`, `PeripheralHandler`, `TouchDisplay`, `AudioHandler`, `ProximityDetector`), seven interfaces, nineteen messages, and six type definitions. Exercises the radio / peripheral / display / audio / proximity-sensor families of handler. [View the rendered specification](https://htmlpreview.github.io/?https://raw.githubusercontent.com/computerguided/stadiae/refs/heads/main/examples/WIND.html) · [download the model](examples/WIND.json).
-- **DCSC** — *Doors Controlling System Controller*. A control-flow-oriented device with three components (`Administrator`, `DeviceController`, `DoorController`), three handlers (`ConfigurationDatabase`, `BackendInterface`, `SensorHandler`), five interfaces, twenty-eight messages, and five type definitions. Exercises configuration storage, a backend integration, and per-door sensor management. [View the rendered specification](https://htmlpreview.github.io/?https://raw.githubusercontent.com/computerguided/stadiae/refs/heads/main/examples/DCSC.html) · [download the model](examples/DCSC.json).
+- **WIND** — *Wireless Interactive Networked Display*. A hardware-oriented device with three components (`ServerConnector`, `DeviceStatusController`, `UiController`), five handlers (`WirelessTransceiver`, `PeripheralHandler`, `TouchDisplay`, `AudioHandler`, `ProximityDetector`), seven interfaces, nineteen messages, and six type definitions. Exercises the radio / peripheral / display / audio / proximity-sensor families of handler. [View the rendered specification](https://www.stadiae.com/examples/WIND.html) · [download the model](examples/WIND.json).
+- **DCSC** — *Doors Controlling System Controller*. A control-flow-oriented device with three components (`Administrator`, `DeviceController`, `DoorController`), three handlers (`ConfigurationDatabase`, `BackendInterface`, `SensorHandler`), five interfaces, twenty-eight messages, and five type definitions. Exercises configuration storage, a backend integration, and per-door sensor management. [View the rendered specification](https://www.stadiae.com/examples/DCSC.html) · [download the model](examples/DCSC.json).
 
 Open either file in Stadiæ to see the features in action; export it as `.docx` to see what the specification export produces on a populated device. The two examples are complementary — WIND covers the hardware-driver flavour of FCM modelling, DCSC the administrative / business-logic flavour.
 
