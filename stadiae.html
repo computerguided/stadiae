@@ -5507,6 +5507,7 @@ function renderDiagram() {
   const showRenderError = () => {
     if (myRenderSeq !== renderSeq) return;
     panel.innerHTML = '<div class="error">Could not render diagram.\nThe PlantUML engine failed to load or to render it.</div>';
+    flushPendingPanels();
   };
 
   // === Render both diagrams ===
@@ -5536,6 +5537,7 @@ function renderDiagram() {
       visibleImg.addEventListener("mousemove", onDiagramMouseMove);
       visibleImg.addEventListener("mouseleave", () => { visibleImg.style.cursor = "default"; });
       panel.appendChild(visibleImg);
+      flushPendingPanels();
     };
     visibleImg.onerror = showRenderError;
     visibleImg.src = visibleUrl;
@@ -5668,13 +5670,13 @@ function onDiagramClick(e) {
     // near-miss click doesn't blow away the user's selection.
     if (hit.background && hasAnySelection()) {
       Selection.clearAll();
-      refresh();
+      refresh({ diagramFirst: true });
     }
     return;
   }
   const ctx = Model.activeView === "device" ? "devCanvas" : "canvas";
   selectClick(e, ctx, () => toggleSelection(hit.ref), isRefSelected(hit.ref));
-  refresh();
+  refresh({ diagramFirst: true });
 }
 
 function hasAnySelection() {
@@ -5999,25 +6001,14 @@ function isRefSelected(ref) {
 }
 
 // ---------- UI building ----------
-function refresh() {
-  // Reflect the current view on <body> so view-scoped CSS rules (hiding
-  // per-component panels in device view, etc.) can key off it.
-  document.body.classList.toggle("view-device", Model.activeView === "device");
-  document.body.classList.toggle("view-component", Model.activeView === "component");
-
-  // Deletes and renames cascade through the model (deleting a state
-  // removes its transitions; deleting an interface removes its wiring),
-  // but the callers only clean up the selection set of the thing they
-  // deleted. Drop whatever no longer resolves before anything is built
-  // from the selection.
-  pruneDanglingSelection();
-
-  // Selection changes end any in-progress arrow-key adjustment session.
-  const currentTransKey = [...Selection.transitions].sort().join(",");
-  if (refresh._lastTransSelection !== currentTransKey) {
-    arrowKeySession = { key: null, direction: null };
-    refresh._lastTransSelection = currentTransKey;
-  }
+// Rebuild every information panel from the current model + selection.
+// Split out of refresh() so a diagram click can render the diagram first
+// and build the panels afterwards (see refresh({ diagramFirst: true })).
+let panelsPending = false;
+let panelsFallbackTimer = null;
+function rebuildPanels() {
+  panelsPending = false;
+  if (panelsFallbackTimer) { clearTimeout(panelsFallbackTimer); panelsFallbackTimer = null; }
   buildComponentList();
   buildHandlerList();
   buildStateList();
@@ -6036,6 +6027,40 @@ function refresh() {
   buildParamsPanel();
   buildFunctionParamsPanel();
   updateToolbar();
+}
+
+// Called by renderDiagram once the new image is on screen (or the render
+// failed). Waits one paint so the user sees the highlighted diagram
+// before the panels change.
+function flushPendingPanels() {
+  if (!panelsPending) return;
+  requestAnimationFrame(() => setTimeout(() => { if (panelsPending) rebuildPanels(); }, 0));
+}
+
+// opts.diagramFirst: used for clicks on the diagram. The diagram is the
+// thing the user touched, so it gets re-rendered first (no debounce) and
+// the panels follow once the new image is shown. If the diagram does not
+// need to change, the panels are rebuilt immediately.
+function refresh(opts) {
+  const diagramFirst = !!(opts && opts.diagramFirst);
+  // Reflect the current view on <body> so view-scoped CSS rules (hiding
+  // per-component panels in device view, etc.) can key off it.
+  document.body.classList.toggle("view-device", Model.activeView === "device");
+  document.body.classList.toggle("view-component", Model.activeView === "component");
+
+  // Deletes and renames cascade through the model (deleting a state
+  // removes its transitions; deleting an interface removes its wiring),
+  // but the callers only clean up the selection set of the thing they
+  // deleted. Drop whatever no longer resolves before anything is built
+  // from the selection.
+  pruneDanglingSelection();
+
+  // Selection changes end any in-progress arrow-key adjustment session.
+  const currentTransKey = [...Selection.transitions].sort().join(",");
+  if (refresh._lastTransSelection !== currentTransKey) {
+    arrowKeySession = { key: null, direction: null };
+    refresh._lastTransSelection = currentTransKey;
+  }
 
   // Only re-render the diagram when something visible has changed. Includes
   // interface and message selections because they bold matching message
@@ -6056,9 +6081,20 @@ function refresh() {
     [...Selection.handlerConnections].sort().join(",") + "|hcalls:" +
     [...Selection.handlerCalls].sort().join(",") + "|flags:" +
     (Selection.start?"s":"") + (Selection.history?"h":"") + (Selection.any?"a":"");
-  if (refresh._lastVisual !== visualFingerprint) {
-    refresh._lastVisual = visualFingerprint;
-    scheduleRender();
+  const visualChanged = refresh._lastVisual !== visualFingerprint;
+  if (visualChanged) refresh._lastVisual = visualFingerprint;
+
+  if (diagramFirst && visualChanged) {
+    // Diagram first: render now, panels are built when the image shows.
+    panelsPending = true;
+    if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
+    renderDiagram();
+    // Safety net: never leave the panels stale if the render stalls.
+    if (panelsFallbackTimer) clearTimeout(panelsFallbackTimer);
+    panelsFallbackTimer = setTimeout(() => { if (panelsPending) rebuildPanels(); }, 3000);
+  } else {
+    rebuildPanels();
+    if (visualChanged) scheduleRender();
   }
 
   // Autosave (debounced) — writes the current model to localStorage so
@@ -6742,7 +6778,7 @@ function renderParamsPanel(panelId, handleId, placeholderId, listId,
         if (selectionSet.has(paramKey)) selectionSet.delete(paramKey);
         else selectionSet.add(paramKey);
       }, selectionSet.has(paramKey));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     list.appendChild(li);
   }
@@ -7611,7 +7647,7 @@ function buildStateList() {
       if (Selection.start) { Selection.start = false; Selection.noteNodeDeselected("start", ""); }
       else { Selection.start = true; Selection.noteNodeSelected("start", ""); }
     }, Selection.start);
-    refresh();
+    refresh({ diagramFirst: true });
   });
   ul.appendChild(startLi);
 
@@ -7625,7 +7661,7 @@ function buildStateList() {
       if (Selection.history) { Selection.history = false; Selection.noteNodeDeselected("history", ""); }
       else { Selection.history = true; Selection.noteNodeSelected("history", ""); }
     }, Selection.history);
-    refresh();
+    refresh({ diagramFirst: true });
   });
   ul.appendChild(hLi);
 
@@ -7639,7 +7675,7 @@ function buildStateList() {
       if (Selection.any) { Selection.any = false; Selection.noteNodeDeselected("any", ""); }
       else { Selection.any = true; Selection.noteNodeSelected("any", ""); }
     }, Selection.any);
-    refresh();
+    refresh({ diagramFirst: true });
   });
   ul.appendChild(anyLi);
 
@@ -7668,7 +7704,7 @@ function buildStateList() {
         if (Selection.states.has(s.name)) { Selection.states.delete(s.name); Selection.noteNodeDeselected("state", s.name); }
         else { Selection.states.add(s.name); Selection.noteNodeSelected("state", s.name); }
       }, Selection.states.has(s.name));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   }
@@ -7698,7 +7734,7 @@ function buildCPList() {
         if (Selection.choicePoints.has(c.name)) { Selection.choicePoints.delete(c.name); Selection.noteNodeDeselected("cp", c.name); }
         else { Selection.choicePoints.add(c.name); Selection.noteNodeSelected("cp", c.name); }
       }, Selection.choicePoints.has(c.name));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   }
@@ -7743,7 +7779,7 @@ function buildStateVariableList() {
         if (Selection.stateVariables.has(v.name)) Selection.stateVariables.delete(v.name);
         else Selection.stateVariables.add(v.name);
       }, Selection.stateVariables.has(v.name));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   }
@@ -7791,7 +7827,7 @@ function buildLocalFunctionList() {
         if (Selection.localFunctions.has(lf.name)) Selection.localFunctions.delete(lf.name);
         else Selection.localFunctions.add(lf.name);
       }, Selection.localFunctions.has(lf.name));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   }
@@ -7831,7 +7867,7 @@ function buildConstantList() {
         if (Selection.constants.has(k.name)) Selection.constants.delete(k.name);
         else Selection.constants.add(k.name);
       }, Selection.constants.has(k.name));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   }
@@ -7906,7 +7942,7 @@ function buildComponentList() {
           if (Selection.components.has(c.name)) Selection.components.delete(c.name);
           else Selection.components.add(c.name);
         }, Selection.components.has(c.name));
-        refresh();
+        refresh({ diagramFirst: true });
       } else {
         // Component view — switching is the obvious intent. Even if the
         // row is already active, we still run switchToComponent so any
@@ -7977,7 +8013,7 @@ function buildHandlerList() {
         if (Selection.handlers.has(h.name)) Selection.handlers.delete(h.name);
         else Selection.handlers.add(h.name);
       }, Selection.handlers.has(h.name));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   });
@@ -8156,7 +8192,7 @@ function buildInterfaceList() {
         }
       }, Selection.interfaces.has(i.name));
       // message list depends on iface selection
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   }
@@ -8221,7 +8257,7 @@ function buildFunctionList() {
         if (Selection.functions.has(key)) Selection.functions.delete(key);
         else Selection.functions.add(key);
       }, Selection.functions.has(key));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   }
@@ -8267,7 +8303,7 @@ function buildMessageList() {
         if (Selection.messages.has(key)) Selection.messages.delete(key);
         else Selection.messages.add(key);
       }, Selection.messages.has(key));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   };
@@ -8325,7 +8361,7 @@ function buildMessageList() {
         // interface selection).
         if (Selection.messages.has(key)) Selection.interfaces.add(m.interface);
       }, Selection.messages.has(key));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     ul.appendChild(li);
   }
@@ -8409,7 +8445,7 @@ function buildTransitionTable() {
         if (Selection.transitions.has(key)) Selection.transitions.delete(key);
         else Selection.transitions.add(key);
       }, Selection.transitions.has(key));
-      refresh();
+      refresh({ diagramFirst: true });
     });
     tb.appendChild(tr);
   }
