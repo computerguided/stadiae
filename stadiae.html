@@ -63,6 +63,17 @@
   }
 
   * { box-sizing: border-box; }
+  /* An application, not a document: interface text (labels, titles, rows,
+     buttons, tables) cannot be selected; double-clicking a row to edit it
+     would otherwise highlight words. Content people may want to copy, and
+     everything editable, opts back in. */
+  body { -webkit-user-select: none; user-select: none; }
+  input, textarea, [contenteditable], .live-render, .insp-plain-text,
+  .manual-body, .about-modal .body, .alert-modal .body, .confirm-modal .body,
+  .modal .body .hint, .modal .body .static-value, .spec-modal-body, .type-defs-desc {
+    -webkit-user-select: text; user-select: text;
+  }
+  .insp-row .live-render, .insp-row .insp-row-desc { -webkit-user-select: none; user-select: none; }
   html, body {
     margin: 0; padding: 0; height: 100%;
     font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -985,7 +996,11 @@
     background: var(--surface);
     border-radius: 12px;
     min-width: 380px;
-    max-width: 90vw;
+    /* A dialog grows to fit its content but never past a readable width;
+       long text wraps (and long lists scroll) instead of stretching it.
+       Dialogs that need more set their own width below. */
+    width: max-content;
+    max-width: min(560px, 90vw);
     box-shadow: var(--shadow-dialog);
     overflow: hidden;
     animation: modal-in 0.15s ease-out;
@@ -1219,6 +1234,14 @@
     font-family: "SF Mono", Menlo, Consolas, monospace;
     color: var(--text-muted);
     font-size: 12.5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .modal .body .static-value.msg-list {
+    max-height: 9.5em;
+    overflow-y: auto;
+    line-height: 1.5;
+    white-space: nowrap;
   }
   /* Small explanatory note inside a form modal — spans the full width
      of the label/input grid rather than landing in one of the two
@@ -1700,19 +1723,18 @@
     letter-spacing: 0;
     color: var(--text-faint);
   }
+  /* Marks the component whose state machine is on the canvas: a small
+     filled frame glyph before the name, not a text pill. */
   .nav-active {
     flex: 0 0 auto;
-    font-size: 9.5px;
-    font-weight: 600;
-    font-style: normal;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--accent);
-    border: 1px solid var(--accent-light);
-    border-radius: 999px;
-    padding: 0 6px;
-    line-height: 14px;
+    width: 11px;
+    height: 9px;
+    box-sizing: border-box;
+    border: 1.5px solid var(--accent);
+    border-radius: 2px;
+    background: linear-gradient(var(--accent), var(--accent)) center / 5px 3px no-repeat;
   }
+  .nav-row.is-active .nav-label { font-weight: 600; }
   .comp-desc-dot {
     flex: 0 0 auto;
     width: 5px;
@@ -1778,6 +1800,9 @@
     text-transform: none;
     letter-spacing: 0;
   }
+  .trans-actions { width: 1%; white-space: nowrap; text-align: right; }
+  .trans-actions .row-btn { visibility: hidden; }
+  tr:hover .trans-actions .row-btn, tr.selected .trans-actions .row-btn { visibility: visible; }
   .row-btn:hover, .row-btn:focus-visible { background: var(--accent); color: white; }
   .nav-empty, .insp-empty {
     padding: 8px 12px;
@@ -1969,16 +1994,22 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 12px 14px 4px 14px;
+    padding: 7px 14px;
+    margin-top: 14px;
+    background: var(--surface-3);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
   }
+  .insp-section:first-child .insp-section-head { margin-top: 0; }
+  .insp-list { padding-top: 4px; }
   .insp-section-title {
-    font-weight: 600;
+    font-weight: 700;
     font-size: 10.5px;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--text-muted);
+    color: var(--text);
   }
-  .insp-section-head .insp-add { margin-left: auto; padding: 2px 8px; font-size: 11px; }
+  .insp-section-head .insp-add { margin-left: auto; padding: 1px 8px; font-size: 13px; line-height: 16px; }
   .insp-list { padding: 0 6px; }
   .insp-row {
     padding: 6px 8px;
@@ -2144,7 +2175,7 @@
           <table>
             <thead>
               <tr>
-                <th></th><th>Source</th><th>Target</th><th>Interface</th><th>Message</th>
+                <th></th><th>Source</th><th>Target</th><th>Interface</th><th>Message</th><th></th>
               </tr>
             </thead>
             <tbody id="trans-tbody" translate="no"></tbody>
@@ -5552,13 +5583,11 @@ function onDiagramMouseMove(e) {
   });
 }
 
-// Canvas clicks are plain single-click-to-select only. The previous
-// build supported a double-click-to-enter-component gesture on the
-// device diagram, but it was undiscoverable: nothing on the canvas
-// advertised that components were double-clickable. Entering a
-// component now flows through the floating "Component ▸" button at
-// the top-right of the canvas.
+// Canvas clicks select; double-click edits (see onDiagramDblClick). A
+// double-click on a component in the device diagram enters it, the same
+// as the floating "Component ▸" button at the top-right of the canvas.
 
+let lastDiagramHit = null;
 function onDiagramClick(e) {
   const img = e.currentTarget;
   const rect = img.getBoundingClientRect();
@@ -5570,6 +5599,9 @@ function onDiagramClick(e) {
   const natY = dispY * (img.naturalHeight / rect.height);
 
   const hit = lookupMaskAt(natX, natY);
+  // Remembered for a following double-click: the click re-renders the
+  // diagram and the hit mask is gone until the new one has loaded.
+  if (hit.ref) lastDiagramHit = { ref: hit.ref, x: e.clientX, y: e.clientY, t: Date.now() };
 
   if (!hit.ref) {
     // Only clear selection if the click was on genuinely-white background.
@@ -5584,6 +5616,42 @@ function onDiagramClick(e) {
   const ctx = Model.activeView === "device" ? "devCanvas" : "canvas";
   selectClick(e, ctx, () => toggleSelection(hit.ref), isRefSelected(hit.ref));
   refresh({ diagramFirst: true });
+}
+
+// Double-click on the diagram edits the element under the pointer (a
+// component in the device diagram opens its state machine instead, as in
+// the navigator). The two clicks that precede a dblclick each toggle the
+// element (a plain click on a selected item deselects it), so the
+// selection is rebuilt here rather than trusted: afterwards the
+// double-clicked element is the only selection.
+// Listens on the stable canvas container, not the image: the first click
+// re-renders the diagram and replaces the <img>, which can happen between
+// the two clicks, and a listener on the old image would never fire.
+function onDiagramDblClick(e) {
+  const img = e.currentTarget.querySelector("img");
+  if (!img || !img.naturalWidth || !img.naturalHeight) return;
+  const rect = img.getBoundingClientRect();
+  if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
+  let hit = lookupMaskAt((e.clientX - rect.left) * (img.naturalWidth / rect.width),
+                         (e.clientY - rect.top)  * (img.naturalHeight / rect.height));
+  // The re-render after the first click may have cleared the mask; fall
+  // back to what that click found at the same spot.
+  const last = lastDiagramHit;
+  if (!hit.ref && last && Date.now() - last.t < 1000 &&
+      Math.abs(last.x - e.clientX) < 6 && Math.abs(last.y - e.clientY) < 6) {
+    hit = { ref: last.ref };
+  }
+  if (!hit.ref) return;
+  e.preventDefault();
+  if (hit.ref.kind === "comp") {
+    const idx = Model.components.findIndex(c => c.name === hit.ref.key.replace(/^comp:/, ""));
+    if (idx >= 0) openComponent(idx);
+    return;
+  }
+  Selection.clearAll();
+  toggleSelection(hit.ref);
+  refresh({ diagramFirst: true });
+  if (canEdit()) actionEdit();
 }
 
 function hasAnySelection() {
@@ -7186,18 +7254,17 @@ function buildNavTree() {
         ic.textContent = n.icon;
         row.appendChild(ic);
       }
+      if (n.marker) {
+        const marker = document.createElement("span");
+        marker.className = "nav-active";
+        marker.title = "Shown on the canvas";
+        row.appendChild(marker);
+      }
       const label = document.createElement("span");
       label.className = "nav-label";
       label.setAttribute("translate", "no");
       label.textContent = n.label;
       row.appendChild(label);
-      if (n.marker) {
-        const marker = document.createElement("span");
-        marker.className = "nav-active";
-        marker.textContent = "on canvas";
-        marker.title = "This component's state machine is on the canvas";
-        row.appendChild(marker);
-      }
       if (typeof n.count === "number") {
         const count = document.createElement("span");
         count.className = "nav-count";
@@ -7233,7 +7300,12 @@ function buildNavTree() {
         if (n.onClick) n.onClick(e);
         else if (hasChildren) navToggle(n.id);
       });
-      if (n.onDblClick) row.addEventListener("dblclick", (e) => { e.preventDefault(); n.onDblClick(e); });
+      // Double-click: the row's own action (a component opens its state
+      // machine), otherwise edit.
+      row.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        if (n.onDblClick) n.onDblClick(e); else navRunRole(n, "edit");
+      });
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         NavState.focusId = n.id;
@@ -7403,6 +7475,7 @@ function initNavigator() {
   // A click on the empty canvas around the diagram deselects, the same
   // as a click on the diagram's own white background: the inspector
   // goes back to the device (or, in component view, the component).
+  document.getElementById("canvas-content").addEventListener("dblclick", onDiagramDblClick);
   document.getElementById("canvas-content").addEventListener("click", (e) => {
     if (e.target.closest("img")) return;
     if (hasAnySelection()) { Selection.clearAll(); refresh({ diagramFirst: true }); }
@@ -7522,6 +7595,8 @@ function inspRow(opts) {
   row.appendChild(line);
   if (opts.desc && opts.desc.length > 0) row.appendChild(inspDescription(opts.desc, opts.context, opts.idx));
   row.addEventListener("click", (e) => opts.onClick(e));
+  // Double-click edits, like Enter on the selection and the pencil button.
+  row.addEventListener("dblclick", (e) => { e.preventDefault(); navRunRole(opts, "edit"); });
   row.addEventListener("keydown", (e) => {
     if (e.target !== row) return;
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); opts.onClick(e); }
@@ -7540,9 +7615,10 @@ function inspSection(title, count, addAction, emptyText) {
   head.appendChild(inspEl("span", "insp-section-title", title));
   if (typeof count === "number") head.appendChild(inspEl("span", "nav-count", String(count)));
   if (addAction) {
-    const b = inspEl("button", "insp-add", "+ " + addAction.label.replace(/^Add /, "").replace(/…$/, ""));
+    const b = inspEl("button", "insp-add", "+");
     b.type = "button";
     b.title = addAction.label.replace(/…$/, "");
+    b.setAttribute("aria-label", b.title);
     b.addEventListener("click", () => addAction.run());
     head.appendChild(b);
   }
@@ -7789,6 +7865,15 @@ function buildInspector() {
     }));
   }
   scroller.scrollTop = scrollTop;
+  // A selection made in the navigator may sit far below the description
+  // (a constant, say). Scroll to what has just become selected, even
+  // when other selected rows are already visible.
+  const selRows = [...body.querySelectorAll(".insp-row.selected")];
+  const rowKey = r => (r.closest(".insp-section")?.querySelector(".insp-section-title")?.textContent || "") + "|" + (r.querySelector(".insp-sig")?.textContent || "");
+  const prevKeys = sameTarget ? (buildInspector._selKeys || new Set()) : new Set();
+  buildInspector._selKeys = new Set(selRows.map(rowKey));
+  const fresh = selRows.filter(r => !prevKeys.has(rowKey(r)));
+  if (fresh.length) fresh[0].scrollIntoView({ block: "nearest" });
 }
 
 // Generalized parameter add/edit dialog. Works on either a message or a
@@ -8711,6 +8796,7 @@ function buildTransitionTable() {
   for (const r of rows) {
     const tr = document.createElement("tr");
     const key = transRowKey(r.t.source, r.t.target, r.iface, r.msg);
+    tr._key = key;
     if (Selection.transitions.has(key)) tr.classList.add("selected");
     // Does this row have an action?
     let hasAction = false;
@@ -8745,7 +8831,29 @@ function buildTransitionTable() {
                     <td>${escapeHTML(nodeLabel(r.t.source))}</td>
                     <td>${escapeHTML(nodeLabel(r.t.target))}</td>
                     <td${matched ? ' class="match"' : ''}>${escapeHTML(r.iface)}</td>
-                    <td${matched ? ' class="match"' : ''}>${escapeHTML(r.msg)}</td>`;
+                    <td${matched ? ' class="match"' : ''}>${escapeHTML(r.msg)}</td>
+                    <td class="trans-actions"></td>`;
+    tr.addEventListener("dblclick", () => {
+      actOn(() => transRowKeys(r.t).forEach(k => Selection.transitions.add(k)), actionEdit);
+    });
+    // Same pencil / minus pair as the rows of the navigator and inspector.
+    // Edit addresses the whole transition (source, target), delete this row.
+    const acts = tr.lastElementChild;
+    for (const a of [
+      { icon: ICON_EDIT, label: "Edit transition…", run: () => actOn(() => transRowKeys(r.t).forEach(k => Selection.transitions.add(k)), actionEdit) },
+      { icon: ICON_DEL,  label: "Delete transition", run: () => actOn(() => Selection.transitions.add(key), actionDelete) }
+    ]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "row-btn";
+      b.tabIndex = -1;
+      b.textContent = a.icon;
+      b.title = a.label.replace(/…$/, "");
+      b.setAttribute("aria-label", b.title);
+      b.addEventListener("click", (e) => { e.stopPropagation(); a.run(); });
+      b.addEventListener("dblclick", (e) => e.stopPropagation());
+      acts.appendChild(b);
+    }
     tr.addEventListener("click", (e) => {
       noteInspect("component", Component.name);
       selectClick(e, "transitions", () => {
@@ -8756,6 +8864,13 @@ function buildTransitionTable() {
     });
     tb.appendChild(tr);
   }
+  // A selection made elsewhere (diagram, navigator) may sit below the
+  // fold of the table; bring the first selected row into view.
+  const selNow = new Set(Selection.transitions);
+  const prevSel = buildTransitionTable._prev || new Set();
+  buildTransitionTable._prev = selNow;
+  const freshRow = [...tb.querySelectorAll("tr.selected")].find(tr => !prevSel.has(tr._key));
+  if (freshRow) freshRow.scrollIntoView({ block: "nearest" });
 }
 
 function updateToolbar() {
@@ -9664,7 +9779,7 @@ function manualContent() {
       <h3>Transitions</h3>
       <p>A <strong>transition</strong> describes how the component moves from a <em>source</em> state to a <em>target</em> state when one or more messages are received. Transitions that share a source and target can be grouped — multiple messages on one arrow declutter the diagram. Each transition row has an <em>Action</em> field (free-text prose describing what the transition does); actions are documented in the spec but stay out of PlantUML.</p>
       <h3>Pseudo-states</h3>
-      <p>Three special non-editable entries appear at the top of the States list:</p>
+      <p>Three special non-editable entries appear at the top of the States section of the component (in the tree and in the inspector):</p>
       <ul>
         <li><strong>● START</strong> — marks the initial state of the component. Exactly one transition may leave START, and it carries no message.</li>
         <li><strong>H (history)</strong> — targets a "history" pseudostate. See <a href="#m-history" data-target="m-history">History State</a>.</li>
@@ -9706,7 +9821,7 @@ function manualContent() {
       <p><strong>Keyboard.</strong> With the focus in the tree: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>→</kbd> expands or steps into a row, <kbd>←</kbd> collapses or steps out, <kbd>Home</kbd> / <kbd>End</kbd> jump to the first or last row, <kbd>Enter</kbd> or <kbd>Space</kbd> selects, <kbd>F2</kbd> edits, <kbd>Delete</kbd> deletes, <kbd>Insert</kbd> or <kbd>+</kbd> adds a child, and the menu key or <kbd>Shift</kbd>+<kbd>F10</kbd> opens the row's menu.</p>
       <p>The entry point to the <a href="#m-device-diagram" data-target="m-device-diagram">device diagram</a> view is the <code>◇ Device</code> button in the bar above the diagram; the button stays accent-coloured while device view is active.</p>
       <h3>Components in the tree</h3>
-      <p>One row per component. A small chevron <code>▸</code> marks the row whose state machine is the active one; that component's branch opens automatically. In device view, click a row to select the component (same as clicking its box on the canvas); the <code>▸</code> button above the diagram, or the <em>Open ▸</em> button in the inspector, then enters its state machine. In component view, clicking another component's row switches the canvas to that component. Clicking a state, choice-point, variable, constant or local function of any component makes that component the active one. Component names must be unique. The minimum is one component — the last one cannot be deleted.</p>
+      <p>One row per component. A small canvas icon in front of the name marks the row whose state machine is the active one; that component's branch opens automatically. In device view, click a row to select the component (same as clicking its box on the canvas); the <code>▸</code> button above the diagram, or the <em>Open ▸</em> button in the inspector, then enters its state machine. In component view, clicking another component's row switches the canvas to that component. Clicking a state, choice-point, variable, constant or local function of any component makes that component the active one. Component names must be unique. The minimum is one component — the last one cannot be deleted.</p>
       <h3>Inspector (right)</h3>
       <p>The inspector shows the one thing you are working on: its kind, name, <em>Edit</em> and <em>Delete</em> buttons, its description, and then its children as full-width rows.</p>
       <ul>
@@ -9729,7 +9844,7 @@ function manualContent() {
     <section id="m-components">
       <h2>Components</h2>
       <p>A single <code>.json</code> file can hold multiple components — one for each state machine in the device you are modelling. All components share the same pool of interfaces and messages, because those represent the contract vocabulary between components. States, choice-points, transitions, and action notes belong to a single component and cannot cross component boundaries.</p>
-      <p>The <strong>Components</strong> group of the navigator tree is the place to see, switch, and manage components. A small chevron <code>▸</code> marks the row whose state machine is currently shown on the canvas; the transitions table and Action panel under the diagram always reflect that <em>active</em> component. The interfaces and messages further down the tree are shared — editing them affects every component.</p>
+      <p>The <strong>Components</strong> group of the navigator tree is the place to see, switch, and manage components. A small canvas icon in front of the name marks the row whose state machine is currently shown on the canvas; the transitions table and Action panel under the diagram always reflect that <em>active</em> component. The interfaces and messages further down the tree are shared — editing them affects every component.</p>
       <h3>Add, rename, delete</h3>
       <p>Click the <code>+</code> on the <em>Components</em> group row to add a new component. To rename one, use the <code>✎</code> button on its row or the <em>Edit</em> button in the inspector; the same dialog is available via <em>Component → Change name…</em> for the active component. To delete a component, use <code>−</code> on its row or <em>Delete</em> in the inspector — its states, choice-points, and transitions are removed after a confirmation, but the shared interfaces and messages are not touched. You cannot delete the last remaining component.</p>
       <h3>Name vs. display name</h3>
@@ -9760,7 +9875,7 @@ function manualContent() {
       <p>Each component (and each handler) has a free-text <strong>Description</strong> — developer documentation explaining what the entity does, what it owns, why it exists. The Description panel is the first thing in the inspector when a component or handler is selected. Type into it and the change is saved live to the model; one undo step per typing run per entity (matching the Action panel's behaviour for transitions).</p>
       <p>Which entity the panel binds to depends on the view:</p>
       <ul>
-        <li><strong>Component view</strong> — always the active component (the one with the chevron).</li>
+        <li><strong>Component view</strong> — always the active component (the one marked with the canvas icon).</li>
         <li><strong>Device view</strong> — the selected handler if exactly one handler is selected (with no component); otherwise the selected component if exactly one component is selected (with no handler); otherwise the active component.</li>
       </ul>
       <p>The header of the Description panel shows <code>DESCRIPTION</code> for a Component or <code>DESCRIPTION (HANDLER)</code> for a Handler, with the bound entity's display label as a quiet italic suffix on the right. A small accent-coloured dot appears next to a component's or handler's name in the tree when its description is non-empty — same convention as the action-dot in the transitions table.</p>
@@ -9819,7 +9934,7 @@ function manualContent() {
         <li>One <strong>Handler</strong> + one non-default <strong>Interface</strong> → wires the Handler to the Interface as a sender.</li>
         <li>One <strong>Component</strong> + one <strong>Handler</strong> → adds a dashed Component→Handler call dependency.</li>
       </ul>
-      <p>Selection can be made from the canvas (click a box / lollipop) or from the list on the right — whichever is faster. Interfaces appear on the device canvas only once they have at least one wiring, so the first connection to any interface is always made via the list. Default interfaces (<code>Timer</code>, <code>Logical</code>) never appear on the device diagram and cannot be connected — they are internal service concepts.</p>
+      <p>Selection can be made from the canvas (click a box / lollipop) or from the navigator tree — whichever is faster. Interfaces appear on the device canvas only once they have at least one wiring, so the first connection to any interface is always made by selecting it in the tree. Default interfaces (<code>Timer</code>, <code>Logical</code>) never appear on the device diagram and cannot be connected — they are internal service concepts.</p>
       <p>To remove a wiring or dependency line, click it on the canvas and press <kbd>Delete</kbd>.</p>
 
       <h3>Connection direction and length</h3>
@@ -9830,7 +9945,7 @@ function manualContent() {
       <p>Because a component's state machine uses interfaces for its transition messages, the device diagram's wiring should agree with what the state machines actually use. Stadiæ surfaces any mismatch without blocking it:</p>
       <ul>
         <li>In the navigator tree, interfaces <em>not</em> wired to the active component render dimmed — a hint that they are "out of scope" for this component.</li>
-        <li>If an unwired interface is actually <em>used</em> in one of the active component's transitions, its list entry gets a small amber <code>!</code> badge. The transitions table shows the same <code>!</code> in the indicator column next to every row that references an unwired interface.</li>
+        <li>If an unwired interface is actually <em>used</em> in one of the active component's transitions, its row in the tree gets a small amber <code>!</code> badge. The transitions table shows the same <code>!</code> in the indicator column next to every row that references an unwired interface.</li>
       </ul>
       <p>To clear a warning: either switch to the device view and add the missing connection, or switch to the state machine and stop using that interface.</p>
     </section>
@@ -9853,7 +9968,7 @@ function manualContent() {
       <h2>States</h2>
       <p>Click <strong>Add State</strong>, fill in a <em>Name</em> and optionally a <em>Display name</em> and <em>Description</em>, then OK. The name must be a single identifier-safe word (letters, digits, underscores; must start with a letter) and must not collide with any other state, choice-point, or the reserved <code>START</code>/<code>component</code> names.</p>
       <p>The display name can span multiple lines using <code>\\n</code>. Example: <code>Server\\nConnected</code> renders as two lines.</p>
-      <p>The description is free-text developer documentation — a single-line phrase explaining what the state means. It shows in the States list after the state's label, separated by an em-dash: <code>Receiving Data &mdash; Waiting for all the data to arrive.</code> Descriptions are persisted in the saved file but never written to the generated PlantUML — they're purely for humans. If a description is long enough to overflow the list's width, the States list grows a horizontal scrollbar so you can read the whole line.</p>
+      <p>The description is free-text developer documentation — a single-line phrase explaining what the state means. The inspector shows it in the States section after the state's label, separated by an em-dash: <code>Receiving Data &mdash; Waiting for all the data to arrive.</code>; the tree row shows it on hover. Descriptions are persisted in the saved file but never written to the generated PlantUML — they're purely for humans. The inspector rows are full width and wrap long descriptions, so the whole line stays readable.</p>
       <p>To rename, change the display name, or edit the description, use the <code>✎</code> button on the state's row in the tree or the inspector, or select it and press <kbd>Enter</kbd>.</p>
     </section>
 
@@ -9861,14 +9976,14 @@ function manualContent() {
       <h2>Choice-points</h2>
       <p>Click <strong>Add Choice-point</strong>, provide a <em>Name</em> (unique, single word — the <code>CP_</code> prefix is added automatically in the PlantUML code), a <em>Question</em>, and optionally a <em>Description</em>.</p>
       <p>The question is what readers will see in the diagram — phrase it so that <em>Yes</em> and <em>No</em> are natural answers. Multi-line questions with <code>\\n</code> keep the box compact.</p>
-      <p>The description, like for states, is a single-line developer note. It shows after the question in the Choice-points list with an em-dash separator and the list scrolls horizontally when a line outgrows the column width. The description never reaches the generated PlantUML.</p>
+      <p>The description, like for states, is a single-line developer note. The inspector shows it after the question in the Choice-points section with an em-dash separator, wrapping when a line outgrows the width. The description never reaches the generated PlantUML.</p>
       <div class="tip">A choice-point may have at most one <code>Yes</code> outgoing transition and at most one <code>No</code> outgoing transition — exactly two branches.</div>
     </section>
 
     <section id="m-statevars">
       <h2>State variables</h2>
       <p>A <strong>state variable</strong> represents a piece of data held by the component — a counter, a cached remote id, a reservation set, any per-instance mutable field. They have no effect on the diagram: Stadiæ never emits them to PlantUML. They exist so the reader of a specification knows what the component remembers and so you can reference those fields by name in transition action text.</p>
-      <p>Click <strong>Add State Variable</strong> (the <code>+</code> button on the State variables list, to the right of Choice-points), then fill in:</p>
+      <p>Click <strong>Add State Variable</strong> (the <code>+</code> button on the State variables row of the component in the tree, or on the State variables header in the inspector), then fill in:</p>
       <ul>
         <li><em>Name</em> — single-word identifier, unique within the component. This is the name you use when referring to the variable from an action.</li>
         <li><em>Type</em> — free-text, optional. Any string works: <code>uint</code>, <code>string</code>, <code>map&lt;string, uint&gt;</code>, <code>PaymentState</code>. Empty means "type not yet decided" — render as <code>-</code> in the specification.</li>
@@ -9880,7 +9995,7 @@ function manualContent() {
     <section id="m-constants">
       <h2>Constants</h2>
       <p>A <strong>constant</strong> is a per-component named value referenced by name from action text — for example, <em>"Start the timer with the ADVERTISEMENT interval"</em>. Constants live in the same column as State variables (with State variables on top, Constants below); the divider between them is draggable, double-click to reset. Like state variables, constants are documentation-only and never reach the generated PlantUML.</p>
-      <p>Click <strong>Add Constant</strong> (the <code>+</code> button on the Constants list) and fill in:</p>
+      <p>Click <strong>Add Constant</strong> (the <code>+</code> button on the Constants row of the component in the tree, or on the Constants header in the inspector) and fill in:</p>
       <ul>
         <li><em>Name</em> — single-word identifier, unique within the component. This is the name you'll reference from action text.</li>
         <li><em>Value</em> — free-text. Any notation that fits the domain — <code>30 seconds</code>, <code>0xFF</code>, <code>#FFAA00</code>, <code>42</code>, an enum literal — there's no type discipline. Optional but typically the whole point of having a constant.</li>
@@ -9897,7 +10012,7 @@ function manualContent() {
         <li><em>Name</em> — single-word identifier, unique within the component. This is the name you reference from transition action text.</li>
         <li><em>Description</em> — free-text, optional, single line. A short summary of the function's purpose, the way a state variable's description summarises what the variable holds.</li>
       </ul>
-      <p>The <em>Steps</em> (the actual body of the function) are entered in the <strong>Steps panel</strong> below the list, not in the dialog. Select the newly-added function and the panel unfolds, ready for you to type the steps — one per line, using line breaks to separate them.</p>
+      <p>The <em>Steps</em> (the actual body of the function) are entered in the <strong>Steps panel</strong> in the inspector, not in the dialog. Select the newly-added function and the panel unfolds under it, ready for you to type the steps — one per line, using line breaks to separate them.</p>
       <p>The <strong>Steps panel</strong> opens in place under the selected local function in the inspector and is structurally identical to the Action panel next to the transitions table: a free-text editor that is live-saved as you type. Select a single local function and the panel unfolds, showing its current steps (empty for a newly-added function). Deselect it or select several and the panel folds away. Typing in the textarea updates the function's step body per keystroke — no save button, no confirmation — and the line breaks you type are preserved when the specification is exported.</p>
       <p>The inspector shows each local function as its name with the description (the short purpose summary, not the steps) beneath it, matching how State variables render. To change either field, click the row's <code>✎</code>; to change the step body, edit it live in the Steps panel. Local functions are sorted alphabetically.</p>
       <p>The specification export includes a <em>Local functions</em> section as the last H2 section of each component's chapter (after the state transition table). It renders a three-column table — <em>Name</em>, <em>Description</em>, <em>Steps</em> — with the Steps column preserving line breaks inside the cell just as typed.</p>
@@ -9953,7 +10068,7 @@ function manualContent() {
       <h3>Grouping messages on one arrow</h3>
       <p>Add more messages to an existing transition by selecting the same source and target plus the extra messages, then clicking Add Transition again. The messages stack on the same arrow with <code>\\n</code> separators, decluttering the diagram.</p>
       <h3>Connector direction and length</h3>
-      <p>Select a transition (all its rows) and click Edit. The Transition Properties dialog lets you pick <em>Right</em>, <em>Left</em>, <em>Up</em>, or <em>Down</em>. For Up and Down you can also set a length (number of dashes) to spread the arrow further — useful when PlantUML's auto-layout overlaps arrows.</p>
+      <p>Click the <code>✎</code> button on one of the transition's rows in the transitions table (it appears on hover or when the row is selected), or select the transition (all its rows) and press <kbd>Enter</kbd>. The <code>−</code> button next to it deletes that row. The Transition Properties dialog lets you pick <em>Right</em>, <em>Left</em>, <em>Up</em>, or <em>Down</em>. For Up and Down you can also set a length (number of dashes) to spread the arrow further — useful when PlantUML's auto-layout overlaps arrows.</p>
       <p><strong>Shortcut:</strong> with a transition selected, the arrow keys (<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>) change the connector direction directly. Repeatedly pressing <kbd>↑</kbd> or <kbd>↓</kbd> extends the arrow length by one dash each press. Self-transitions are fixed at <code>-&gt;</code> and ignore the arrow keys.</p>
       <h3>Redirecting a transition to another target</h3>
       <p>To change <em>where</em> a transition goes (rather than its visual direction), select one or more transition rows in the transitions table, plus exactly one target node — a state, a choice-point, or <strong>H (history)</strong> — and click <strong>Redirect</strong>.</p>
@@ -9970,7 +10085,7 @@ function manualContent() {
       <p>In UML, a <strong>history pseudostate</strong> (drawn as a circled <em>H</em>) means "re-enter the state that was last active". Stadiæ supports this as a transition target.</p>
       <p>To create a history transition:</p>
       <ol>
-        <li>Select <strong>H (history)</strong> in the States list.</li>
+        <li>Select <strong>H (history)</strong> under States in the tree or the inspector.</li>
         <li>Select exactly one source state <em>or</em> choice-point.</li>
         <li>Select one or more messages.</li>
         <li>Click Add Transition.</li>
@@ -9984,7 +10099,7 @@ function manualContent() {
       <p>Use ANY when a particular message should cause the same behaviour no matter which concrete state the component is in — for example, a global <em>Reset</em> or <em>PowerOff</em> that applies everywhere. Without ANY, you would have to draw the same outgoing transition from every state in the diagram.</p>
       <p>To create an ANY-source transition:</p>
       <ol>
-        <li>Select <strong>∗ (any)</strong> in the States list.</li>
+        <li>Select <strong>∗ (any)</strong> under States in the tree or the inspector.</li>
         <li>Select exactly one target state or choice-point.</li>
         <li>Select one or more messages (not <code>Yes</code>/<code>No</code>).</li>
         <li>Click Add Transition.</li>
@@ -10022,23 +10137,23 @@ function manualContent() {
       <h2>Selection</h2>
       <p>Selection drives everything. Use it to tell Stadiæ what you are going to do next.</p>
       <h3>Single vs multiple selection</h3>
-      <p>Stadiæ tries to match the mental model: most of the time you want to pick just one thing; occasionally you want to pick several; and when you are composing a transition from pieces in different panels, you expect each click to <em>add</em> to what you've already got, not wipe it out.</p>
+      <p>Stadiæ tries to match the mental model: most of the time you want to pick just one thing; occasionally you want to pick several; and when you are composing a transition from pieces of different kinds, you expect each click to <em>add</em> to what you've already got, not wipe it out.</p>
       <p>The rules:</p>
       <ul>
-        <li><strong>Plain click an unselected item within the same panel</strong> (the same list, the transition table, or the canvas) swaps: it clears any earlier items <em>from that same panel</em> and selects just the clicked one. Other panels are untouched — if you had two states and an interface selected, and you change your mind about the interface by clicking a different one, the states stay.</li>
+        <li><strong>Plain click an unselected item of the same kind as your previous click</strong> (another state, another message, another transition row, another element on the canvas) swaps: it clears the earlier items <em>of that kind</em> and selects just the clicked one. Items of other kinds are untouched — if you had two states and an interface selected, and you change your mind about the interface by clicking a different one, the states stay.</li>
         <li><strong>Plain click an already-selected item</strong> deselects just that item, leaving the rest of the selection as-is. Click a state you didn't mean to include, and it drops out of the selection in one click.</li>
-        <li><strong>Plain click in a different panel</strong> than your previous click adds to the selection, without clearing. This way, building a transition (click an interface, then a message, then a source state, then a target state) just works — every click is in a different panel, and each one adds.</li>
-        <li><strong>Ctrl-click</strong> (<strong>⌘-click</strong> on Mac) always toggles the clicked item without clearing anything, regardless of panel. Use it when you want multiple items from the same list — several messages, several transition rows, and so on.</li>
+        <li><strong>Plain click on an item of a different kind</strong> than your previous click adds to the selection, without clearing. This way, building a transition (click an interface, then a message, then a source state, then a target state) just works — every click is of a different kind, and each one adds.</li>
+        <li><strong>Ctrl-click</strong> (<strong>⌘-click</strong> on Mac) always toggles the clicked item without clearing anything, regardless of kind. Use it when you want multiple items of the same kind — several messages, several transition rows, and so on.</li>
         <li><strong>Click empty space on the canvas</strong> clears the selection entirely, giving you a fresh start.</li>
       </ul>
       <div class="tip"><strong>Touch devices:</strong> tapping always toggles — every tap adds or removes an item without clearing the rest, since there's no Ctrl key to fall back on. To start over, tap empty space on the canvas.</div>
       <h3>What can be selected</h3>
       <ul>
         <li><strong>Click a state, choice-point, or transition arrow in the diagram canvas</strong> to select it. Clicking an arrow selects the whole grouped transition (all its messages).</li>
-        <li><strong>Click an item in a list or the transition table</strong> — the transition table lets you pick a single message from a grouped arrow for finer control.</li>
+        <li><strong>Click a row in the navigator tree, in the inspector or in the transition table</strong> — the transition table lets you pick a single message from a grouped arrow for finer control.</li>
         <li><strong>Click empty space in the canvas</strong> to clear the whole selection.</li>
         <li><strong>Selected transitions</strong> are highlighted red on the canvas. If every message of a grouped arrow is selected, the arrow itself also turns red; if only some messages are selected, only those message labels turn red.</li>
-        <li><strong>Selecting START</strong> highlights the start dot red. <strong>H and ∗</strong> are pseudostates that exist only inside transitions — they don't have standalone highlights. Select them from the States list when you want to create a history or wildcard transition.</li>
+        <li><strong>Selecting START</strong> highlights the start dot red. <strong>H and ∗</strong> are pseudostates that exist only inside transitions — they don't have standalone highlights. Select them under States in the tree or the inspector when you want to create a history or wildcard transition.</li>
       </ul>
       <div class="tip">Toolbar buttons are context-sensitive. If an action is disabled, the problem is almost always the current selection — check that you have the right combination of elements highlighted.</div>
     </section>
@@ -10098,7 +10213,7 @@ function manualContent() {
     <section id="m-files">
       <h2>Saving, Opening &amp; Exporting</h2>
       <h3>Save / Save As</h3>
-      <p>Stadiæ saves the entire file &mdash; every component, every handler, every shared interface and message, all wiring, every description and action note, and device-level settings like the device name and font sizes &mdash; as a compact <code>.json</code> file. Use <em>File → Save As</em> the first time; after that, <em>File → Save</em> writes to the same filename. The file format tag is <code>stadiae-v4</code>.</p>
+      <p>Stadiæ saves the entire file &mdash; every component, every handler, every shared interface and message, all wiring, every description and action note, and device-level settings like the device name and font sizes &mdash; as a compact <code>.json</code> file. Use <em>File → Save As</em> the first time; after that, <em>File → Save</em> writes to the same file. In Chromium-based browsers (Chrome, Edge) Stadiæ keeps a reference to the file you opened or saved, wherever it lives (for example in a git working copy), and saves back into it in place; the file dialogs start in that file's folder, also after a browser restart. In other browsers Save downloads a file under the same name. The file format tag is <code>stadiae-v4</code>.</p>
       <h3>Open</h3>
       <p><em>File → Open</em> loads a previously saved <code>.json</code> file from your computer. If the current diagram has unsaved edits you'll be asked whether to discard them first.</p>
       <h3>Open from URL</h3>
@@ -10108,12 +10223,14 @@ function manualContent() {
       <p>Stadiæ also keeps a working draft of the current diagram in the browser's local storage, updated automatically as you edit. If you close the tab, refresh the page, or lose the window to a crash, the draft is restored the next time you open Stadiæ. A small banner at the top of the canvas confirms the restoration and gives you a one-click <em>Discard</em> if you wanted to start over.</p>
       <p>The draft is independent of your disk saves — it is always kept up-to-date with the latest in-memory state, so even a crash right after <em>Save</em> is covered. The draft is cleared when you explicitly <em>File → New</em> or click <em>Discard</em> on the restoration banner.</p>
       <div class="tip">Autosave uses the browser's local storage, so it survives across sessions but is scoped to this browser on this machine. To share a diagram or move it to another computer, use <em>Save As</em> and transfer the <code>.json</code> file.</div>
+      <h3>Where exports are saved</h3>
+      <p>In browsers with direct file access (Chrome, Edge and other Chromium-based browsers) every export — PlantUML, PNG, SVG and the specification as HTML or .docx — opens the system's save dialog, in the folder of the file last opened or saved, and writes the file where you choose; a short notice confirms it. In other browsers an export asks for a file name and downloads the file. Cancelling the dialog exports nothing.</p>
       <h3>Export as PlantUML (.puml)</h3>
-      <p>Writes the clean PlantUML source of whatever is currently showing on the canvas (no selection highlighting) to a <code>.puml</code> file. In component view this is the active component's state machine; in device view it is the device diagram (the whole component + handler + interface topology, enclosed in the outer device box). To export every component, switch the active component (one click in the Components list) and export each one; to export the device diagram, switch to device view and export. Feed the files to any PlantUML tool, check them into source control, or paste them into an online PlantUML renderer.</p>
+      <p>Writes the clean PlantUML source of whatever is currently showing on the canvas (no selection highlighting) to a <code>.puml</code> file. In component view this is the active component's state machine; in device view it is the device diagram (the whole component + handler + interface topology, enclosed in the outer device box). To export every component, switch the active component (one click on its row in the tree) and export each one; to export the device diagram, switch to device view and export. Feed the files to any PlantUML tool, check them into source control, or paste them into an online PlantUML renderer.</p>
       <h3>Export as PNG</h3>
-      <p>Downloads whatever is currently rendered on the canvas as a PNG image — the active component's state machine in component view, the device diagram in device view. Useful for embedding in reports and slides.</p>
+      <p>Saves whatever is currently rendered on the canvas as a PNG image — the active component's state machine in component view, the device diagram in device view. Useful for embedding in reports and slides.</p>
       <h3>Export as SVG</h3>
-      <p>Same as PNG, but downloads a <code>.svg</code> file: vector graphics that stay crisp at any zoom or print resolution, with the diagram's text searchable inside the file. Best for documents that will be printed or scaled (one-pagers, posters, technical reports), and for any post-processing pipeline that prefers vector input — illustration tools, slide-deck programs that re-flow content, or scripts that swap colours / fonts before publication. The SVG comes straight from the same PlantUML engine that draws the canvas, so what you export is exactly what you see.</p>
+      <p>Same as PNG, but saves a <code>.svg</code> file: vector graphics that stay crisp at any zoom or print resolution, with the diagram's text searchable inside the file. Best for documents that will be printed or scaled (one-pagers, posters, technical reports), and for any post-processing pipeline that prefers vector input — illustration tools, slide-deck programs that re-flow content, or scripts that swap colours / fonts before publication. The SVG comes straight from the same PlantUML engine that draws the canvas, so what you export is exactly what you see.</p>
       <h3>Print Diagram</h3>
       <p>The small printer icon in the canvas's bottom-right corner opens the print dialog with the currently-visible diagram. The diagram prints as inline SVG, so it stays crisp at any printer DPI or zoom level when saved as PDF. Selection highlighting is suppressed in the print copy so the output is clean even if you have elements selected on screen. Convenient for working on the architecture on a hard copy — annotations, sketched changes, review notes.</p>
       <h3>Export Specification</h3>
@@ -10176,12 +10293,13 @@ function manualContent() {
       <p>To revoke access without closing the editor, open the same dialog and click <em>Disconnect</em>. The WebSocket closes; Claude's next attempt to read or modify the model fails with a friendly <em>"Stadiæ is not connected"</em> message until you reconnect.</p>
 
       <h3>What Claude can do once connected</h3>
-      <p>The bridge exposes exactly three tools to Claude:</p>
+      <p>The bridge exposes five tools to Claude:</p>
       <ul>
         <li><strong>Read the model.</strong> Claude can fetch the current model as a <code>stadiae-v4</code> JSON document — the same byte-minimal format that <em>File → Save</em> produces. Used for any question that depends on what's in the editor.</li>
         <li><strong>Read the schema reference.</strong> Claude can fetch the <code>stadiae-v4</code> schema document and the FCM design conventions, so it grounds its answers in the project's own vocabulary rather than generic state-machine terminology.</li>
         <li><strong>Replace the model.</strong> Claude can submit a new <code>stadiae-v4</code> document. The editor runs a strict validator on it; on success the model is replaced, the canvas re-renders, and the change is undoable in one <code>Ctrl+Z</code>. On validation failure no change is applied — Claude receives a structured per-field error report and self-corrects on the next attempt.</li>
       </ul>
+      <p>Two further tools are read-only helpers: <strong>Render a diagram</strong> (an SVG of the device diagram or of one component's state machine, always without selection highlighting) and <strong>Read the use-cases catalogue</strong> (step-by-step instructions for every editor operation, which Claude consults when you ask how to do something in the editor).</p>
       <p>Two things make the integration safe to use during live editing. First, <em>any</em> change Claude applies is one undo step away — your last action before the change is fully recoverable. Second, the editor tags every submission Claude makes with a <strong>version stamp</strong> from when it last read the model: if you've edited the model in the meantime, the submission is rejected without any change being applied, and Claude refetches and reapplies on top of your fresh state. You will never have your work silently overwritten because Claude's response took a few seconds longer than expected.</p>
       <div class="tip">The model that Claude reads is exactly what <em>Save</em> would write — defaults stripped, built-ins removed, optional empty arrays omitted. Claude does not see autosaved drafts, your filename, or anything outside the model itself.</div>
 
@@ -10234,7 +10352,7 @@ function manualContent() {
         <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd></td><td>Copy selected states / choice-points (with internal transitions)</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Paste copied elements into the active component</td></tr>
         <tr><td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td><td>Delete selected</td></tr>
-        <tr><td><kbd>Enter</kbd></td><td>Edit the selected element (opens the same dialog as the Edit button). Inside a dialog, confirm (same as clicking OK).</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>Edit the selected element (opens the same dialog as the <code>✎</code> button on the element's row, or as double-clicking it in the tree or inspector or on the diagram). Inside a dialog, confirm (same as clicking OK).</td></tr>
         <tr><td><kbd>Esc</kbd></td><td>Close the current dialog (same as clicking Cancel). When typing in the Device Specification, transition Action, local-function Steps, or Description panel, leave the field — same effect as clicking elsewhere; the rendered live preview takes over.</td></tr>
         <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>Change the direction of the selected transition. Repeatedly pressing <kbd>↑</kbd> or <kbd>↓</kbd> also extends the arrow length.</td></tr>
         <tr><td><kbd>F2</kbd> / <kbd>Insert</kbd> / <kbd>Shift</kbd>+<kbd>F10</kbd></td><td>With the focus on a row of the navigator tree: edit the row, add a child to it, open its menu. Arrow keys move through the tree; <kbd>Enter</kbd> or <kbd>Space</kbd> selects the focused row.</td></tr>
@@ -10253,13 +10371,13 @@ function manualContent() {
       <p>This means you edited the model in the editor between Claude reading it and Claude submitting its replacement. The rejection is intentional — it prevents your work from being silently overwritten — and Claude is expected to refetch and reapply on top of your fresh state without further input from you. If Claude doesn't retry on its own, ask it to <em>"check the model again and reapply your edit"</em>.</p>
       <h3>Add Transition is greyed out</h3>
       <p>The current selection doesn't match any of the valid patterns. Common causes: you haven't selected a message; you picked Yes/No from a non-choice-point source; the source already handles the message you picked; you have too many nodes selected.</p>
-      <h3>Edit is greyed out</h3>
-      <p>You have either no selection, a mixed selection, or a selection that includes a default item (Timer, Logical, Timeout, Yes, No, START). Narrow the selection to a single editable element.</p>
+      <h3>A row has no ✎ or − button</h3>
+      <p>Built-in items — the Timer and Logical interfaces, their messages, the wildcard rows, TimerHandler, START, H and ∗ — cannot be edited or deleted, so their rows show no action buttons. The <kbd>Enter</kbd> shortcut also needs the selection to be one single editable element.</p>
       <h3>Choice-point renders with rounded corners instead of a rectangle</h3>
       <p>This does not happen on the canvas. If an exported <code>.puml</code> file shows rounded choice-points in another tool, that tool's PlantUML is too old to support the modern <code>&lt;style&gt;</code> block; rendering with an up-to-date PlantUML installation gives the intended appearance.</p>
       <h3>My browser warns about leaving the page</h3>
       <p>The warning appears whenever there are unsaved edits in the current diagram. Save the diagram (or discard the edits) to close the page without a warning.</p>
-      <h3>A component or handler name shows the wrong text in a list</h3>
+      <h3>A component or handler name shows the wrong text in the tree</h3>
       <p>If your browser is set to translate web pages — Chrome, Edge, and Safari can do this automatically when the page language doesn't match your preferred languages — model identifiers and display names that happen to look like words in another language may be silently translated. The classic symptom: a component named <code>Door Controller</code> appears as <code>By Controller</code> in the tree because <em>door</em> is also a Dutch preposition meaning <em>by</em>. The diagram canvas is unaffected (its text is part of an image). Stadiæ marks the navigator tree, the inspector rows, and the transitions table with <code>translate="no"</code>, which suppresses translation in modern browsers; if a translation is still happening, disable the page-translation feature for this site or for the host serving Stadiæ.</p>
     </section>
   `;
@@ -11134,13 +11252,14 @@ function openTransitionDialog(existing) {
   // Transition props: show source/target/iface/msg static; edit connector type + length
   // For "all transitions with same src/tgt selected" — edit the group's connector
   const t = existing;
-  const msgsStr = (t.messages||[]).map(m => `${m.interface}:${m.name}`).join(", ") || "(none)";
+  // One message per line; a long list scrolls instead of stretching the dialog.
+  const msgsHtml = (t.messages||[]).map(m => escapeHTML(`${m.interface}:${m.name}`)).join("<br>") || "(none)";
   modalContainer.innerHTML = `
     <div class="title">Transition properties</div>
     <div class="body">
       <label>Source state:</label><span class="static-value">${escapeHTML(nodeLabel(t.source))}</span>
       <label>Target state:</label><span class="static-value">${escapeHTML(nodeLabel(t.target))}</span>
-      <label>Messages:</label><span class="static-value">${escapeHTML(msgsStr)}</span>
+      <label style="align-self:start">Messages:</label><div class="static-value msg-list">${msgsHtml}</div>
       <label>Connector type:</label>
       <select id="tr-type">
         <option value="Right">Right</option>
@@ -12462,6 +12581,56 @@ function saveAsDownload(base) {
     Model.dirty = false;
     refresh();
   });
+}
+
+// Export a generated file (PlantUML, PNG, SVG, HTML, docx) to a location
+// chosen in the system file dialog, like Save As does for the model; where
+// the File System Access API is missing the older flow — a file-name prompt
+// and a browser download — remains. `produce` returns the content (string,
+// Blob or ArrayBuffer), possibly as a promise. The dialog opens first:
+// browsers only allow it right after the user's click, and rendering a
+// diagram can take longer than that.
+//   o: { title, suggestedName, ext, mime, description, produce, failText }
+async function exportToFile(o) {
+  const toBlob = (c) => (c instanceof Blob ? c : new Blob([c], { type: o.mime }));
+  const fail = (err) => showAlert("Export failed", o.failText + " " + ((err && err.message) || err));
+  const viaDownload = () => {
+    showPrompt(o.title, "File name:", o.suggestedName, null, async (filename) => {
+      if (!filename.toLowerCase().endsWith(o.ext)) filename += o.ext;
+      try {
+        const blob = toBlob(await o.produce());
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        if (o.onDone) o.onDone();
+      } catch (err) { fail(err); }
+    });
+  };
+  if (!fsaSupported()) { viaDownload(); return; }
+  let handle;
+  try {
+    handle = await window.showSaveFilePicker({
+      ...pickerLocation(),
+      suggestedName: o.suggestedName,
+      types: [{ description: o.description, accept: { [o.mime]: [o.ext] } }]
+    });
+  } catch (err) {
+    if (err && err.name === "AbortError") return;                  // user cancelled
+    if (err && err.name === "SecurityError") { viaDownload(); return; } // e.g. sandboxed iframe
+    fail(err);
+    return;
+  }
+  try {
+    const blob = toBlob(await o.produce());
+    const writable = await handle.createWritable();
+    try { await writable.write(blob); await writable.close(); }
+    catch (err) { try { await writable.abort(); } catch (_) {} throw err; }
+    rememberPickedHandle(handle);
+    showSavedNotice(handle.name);
+    if (o.onDone) o.onDone();
+  } catch (err) { fail(err); }
 }
 
 function reportSaveError(err) {
@@ -15960,41 +16129,35 @@ async function openSpecificationModal() {
   const defaultBase = nameToFilename(Model.deviceDisplayName || Model.deviceName) || "device";
 
   document.getElementById("spec-dl-html").onclick = () => {
-    showPrompt("Download HTML", "File name:", defaultBase + "-spec.html", null, (filename) => {
-      if (!filename.endsWith(".html") && !filename.endsWith(".htm")) filename += ".html";
-      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(a.href);
+    exportToFile({
+      title: "Download HTML", suggestedName: defaultBase + "-spec.html", ext: ".html",
+      mime: "text/html", description: "HTML document",
+      failText: "Could not save the HTML.",
+      produce: () => new Blob([html], { type: "text/html;charset=utf-8" })
     });
   };
 
   document.getElementById("spec-dl-docx").onclick = () => {
-    showPrompt("Download .docx", "File name:", defaultBase + "-spec.docx", null, async (filename) => {
-      if (!filename.endsWith(".docx")) filename += ".docx";
-      const dprog = showExportProgress("Loading document library…");
-      try {
-        const docx = await loadDocxLibrary();
-        dprog.update("Rendering diagrams…");
-        const doc = await buildSpecificationDocx(docx, dprog);
-        dprog.update("Packaging document…");
-        const blob = await docx.Packer.toBlob(doc);
-        dprog.dismiss();
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = filename;
-        a.click();
-        URL.revokeObjectURL(a.href);
-        // Re-show the spec modal — the docx export reused the same
-        // modal container for its progress overlay, so we need to
-        // restore the spec viewer afterwards.
-        openSpecificationModal();
-      } catch (err) {
-        dprog.dismiss();
-        showAlert("Export failed", "Could not generate the .docx.\n\n" + err.message);
-      }
+    exportToFile({
+      title: "Download .docx", suggestedName: defaultBase + "-spec.docx", ext: ".docx",
+      mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      description: "Word document",
+      failText: "Could not generate the .docx.",
+      produce: async () => {
+        const dprog = showExportProgress("Loading document library…");
+        try {
+          const docx = await loadDocxLibrary();
+          dprog.update("Rendering diagrams…");
+          const doc = await buildSpecificationDocx(docx, dprog);
+          dprog.update("Packaging document…");
+          return await docx.Packer.toBlob(doc);
+        } finally {
+          dprog.dismiss();
+        }
+      },
+      // The export reused the modal container for its progress overlay,
+      // so the specification viewer has to be restored afterwards.
+      onDone: () => openSpecificationModal()
     });
   };
 
@@ -16665,16 +16828,11 @@ function exportPUML() {
   const defaultBase = inDevice
     ? (nameToFilename(Model.deviceDisplayName || Model.deviceName) || "device")
     : (nameToFilename(Component.name) || "diagram");
-  showPrompt("Export as PlantUML", "File name:", defaultBase + ".puml", null, (filename) => {
-    if (!filename.endsWith(".puml")) filename += ".puml";
-    const gen = inDevice ? generateComponentDiagramPlantUML : generatePlantUML;
-    const src = gen({ withSelection: false });
-    const blob = new Blob([src], { type: "text/plain" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  exportToFile({
+    title: "Export as PlantUML", suggestedName: defaultBase + ".puml", ext: ".puml",
+    mime: "text/plain", description: "PlantUML source",
+    failText: "Could not create the PlantUML file.",
+    produce: () => (inDevice ? generateComponentDiagramPlantUML : generatePlantUML)({ withSelection: false })
   });
 }
 
@@ -16810,21 +16968,15 @@ function exportPNG() {
   const defaultBase = inDevice
     ? (nameToFilename(Model.deviceDisplayName || Model.deviceName) || "device")
     : (nameToFilename(Component.name) || "diagram");
-  showPrompt("Export as PNG", "File name:", defaultBase + ".png", null, (filename) => {
-    if (!filename.endsWith(".png")) filename += ".png";
-    const gen = inDevice ? generateComponentDiagramPlantUML : generatePlantUML;
-    const src = gen({ withSelection: false });
-    renderPlantUMLPNG(src)
-      .then(image => {
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([image.png], { type: "image/png" }));
-        a.download = filename;
-        a.click();
-        URL.revokeObjectURL(a.href);
-      })
-      .catch(err => {
-        showAlert("Export failed", "Could not create the PNG. " + err.message);
-      });
+  exportToFile({
+    title: "Export as PNG", suggestedName: defaultBase + ".png", ext: ".png",
+    mime: "image/png", description: "PNG image",
+    failText: "Could not create the PNG.",
+    produce: async () => {
+      const gen = inDevice ? generateComponentDiagramPlantUML : generatePlantUML;
+      const image = await renderPlantUMLPNG(gen({ withSelection: false }));
+      return new Blob([image.png], { type: "image/png" });
+    }
   });
 }
 
@@ -16842,22 +16994,14 @@ function exportSVG() {
   const defaultBase = inDevice
     ? (nameToFilename(Model.deviceDisplayName || Model.deviceName) || "device")
     : (nameToFilename(Component.name) || "diagram");
-  showPrompt("Export as SVG", "File name:", defaultBase + ".svg", null, (filename) => {
-    if (!filename.endsWith(".svg")) filename += ".svg";
-    const gen = inDevice ? generateComponentDiagramPlantUML : generatePlantUML;
-    const src = gen({ withSelection: false });
-    renderPlantUMLSVG(src)
-      .then(svgText => {
-        const svgBlob = new Blob([svgText], { type: "image/svg+xml" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(svgBlob);
-        a.download = filename;
-        a.click();
-        URL.revokeObjectURL(a.href);
-      })
-      .catch(err => {
-        showAlert("Export failed", "Could not create the SVG. " + err.message);
-      });
+  exportToFile({
+    title: "Export as SVG", suggestedName: defaultBase + ".svg", ext: ".svg",
+    mime: "image/svg+xml", description: "SVG image",
+    failText: "Could not create the SVG.",
+    produce: async () => {
+      const gen = inDevice ? generateComponentDiagramPlantUML : generatePlantUML;
+      return renderPlantUMLSVG(gen({ withSelection: false }));
+    }
   });
 }
 
