@@ -1,0 +1,95 @@
+{
+  "voice_id": "lUTamkMw7gOzZbFIwmq4",
+  "model": "eleven_v4",
+  "chapters": [
+    {
+      "id": 1,
+      "title": "Introduction",
+      "steps": [
+        "This is Stadiae. A state diagram editor for the devices you design.",
+        "You describe a device as a set of components that talk to each other through messages. Stadiae draws the diagrams, keeps them consistent, and writes the specification for you.",
+        "It is a single file that runs in your browser. There is nothing to install, and nothing leaves your machine."
+      ]
+    },
+    {
+      "id": 2,
+      "title": "The method behind Stadiae",
+      "steps": [
+        "Stadiae is built on a method: the Functional Components Method, F C M for short. It is a way to design embedded software, and the editor speaks its language. So before we build anything, here are the concepts.",
+        "F C M describes a device on two levels. The device level shows what the device is made of. The component level shows how each of its parts behaves.",
+        "The building block is the functional component. It is one unit of behaviour, with one clear responsibility. Components are strictly encapsulated: they never call each other, and they never share variables. All they do is exchange messages.",
+        "Messages travel over interfaces. An interface is a named group of related messages, a contract that components agree on. A message can carry typed parameters.",
+        "The outside world is asynchronous: interrupts, radios, buttons, timers. F C M keeps all of that away from the components, with handlers. A handler turns events from the environment into messages, and offers functions that a component can call. The call returns at once, and the answer comes back later, as a message.",
+        "Inside the device, every message goes through one queue, and is handled one at a time. A message runs its transition to completion, before the next one is picked up. So there are no race conditions, no locks, and no half finished states.",
+        "What a component does is described by its state machine. In a state, a message triggers a transition. The transition runs an action, and moves to the next state. Three markers help: the black dot where the machine starts, history, to return to the last state, and the star, which stands for any state.",
+        "Stadiae makes these concepts first class. Components, handlers, interfaces and messages are things you create and connect, not shapes you draw. The full method is documented in the F C M repository, on GitHub."
+      ]
+    },
+    {
+      "id": 3,
+      "title": "The window",
+      "steps": [
+        "Now let's put that into practice, and build a small device from scratch: a coffee machine.",
+        "A new file opens with one empty component. Along the top are the menus and the toolbar.",
+        "On the left is the canvas. The diagram is drawn there, and it is updated live with every change.",
+        "On the right are five lists: components, handlers, functions, interfaces, and messages. Together they are the vocabulary of your device.",
+        "Below them is everything about the selected component: its states, its variables, and the transitions between states."
+      ]
+    },
+    {
+      "id": 4,
+      "title": "The device",
+      "steps": [
+        "Start with the device. Click the Device button to see the component level.",
+        "Select the component and press the edit button to give it a proper name. We call it Brewer.",
+        "Components talk to each other through interfaces. Add an interface called User, with two messages: Start, and Cancel.",
+        "A message can carry parameters. Start carries the number of cups, as an integer.",
+        "Components do not touch hardware directly. That is the job of a handler. Add a handler called Heater, with two functions: heat on, and heat off.",
+        "Now wire everything up. Select the Brewer and the User interface, and click Add Connection.",
+        "The timer is built in, so it needs no wiring. It is always there, with one message: Timeout.",
+        "Finally, select the Brewer and the Heater, and connect them. That tells us the Brewer calls the Heater."
+      ]
+    },
+    {
+      "id": 5,
+      "title": "The behaviour",
+      "steps": [
+        "Now for the behaviour. Select the Brewer, and open its state machine.",
+        "Add two states: Idle, and Brewing.",
+        "Every state machine begins at the black dot. Select it together with Idle, and click Add Transition.",
+        "To make a transition fire on a message, select the two states and the message. From Idle to Brewing, on Start.",
+        "Brewing goes back to Idle when the user sends Cancel, or when the timer runs out. Select both messages, and they share one arrow.",
+        "Every transition can carry an action: a note on what happens when it fires. Select the first transition, and describe it."
+      ]
+    },
+    {
+      "id": 6,
+      "title": "The layout",
+      "steps": [
+        "The device works, but the diagram is not easy to read. All the arrows point down, so the states are stacked, and the labels are crowded. Stadiae lets you steer the layout, one arrow at a time.",
+        "Click the arrow from Brewing back to Idle, and press the left arrow key. The arrow now points left.",
+        "Now the arrow from Idle to Brewing. Click it, and press the right arrow key. The two states sit side by side, and every label can be read.",
+        "The device diagram works the same way. The User connection arcs over the top. Select it, and press left. Now the User is on the left, and the diagram reads from left to right.",
+        "Press Enter to see the exact direction. For up and down, there is also a length: press the key again, and the arrow gets longer, which gives the layout more room. There is no single right answer. Aim for a diagram that reads in the direction of the data flow."
+      ]
+    },
+    {
+      "id": 7,
+      "title": "The output",
+      "steps": [
+        "The diagram is always up to date. But the real payoff is the specification. Open the File menu, and choose Export Specification.",
+        "Stadiae builds a document for the whole device: the architecture, every interface and message, and a chapter for each component, with its diagram, its transitions, and the actions you wrote.",
+        "Download it as a web page, or as a Word document. The diagrams can also be exported as images, or as PlantUML source.",
+        "Save writes a plain JSON file, which is easy to diff and review in version control. In Chrome and Edge, it saves in place, right in your git working copy."
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Claude",
+      "steps": [
+        "There is one more thing. With the optional bridge, Claude Desktop can read your model and edit it for you, from a plain request.",
+        "That is Stadiae. One file, in your browser. Try it at stadiae dot com."
+      ]
+    }
+  ]
+}

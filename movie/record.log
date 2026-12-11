@@ -1,0 +1,42 @@
+c01_00 actions 4.2s speech 5.1s 
+c01_01 actions 10.2s speech 10.7s 
+c01_02 actions 6.3s speech 6.3s 
+c02_00 actions 14.3s speech 14.3s 
+c02_01 actions 9.9s speech 9.7s 
+c02_02 actions 16.0s speech 15.8s 
+c02_03 actions 11.1s speech 10.9s 
+c02_04 actions 21.7s speech 21.5s 
+c02_05 actions 15.0s speech 14.8s (actions longer by 0.0s)
+c02_06 actions 19.8s speech 19.6s (actions longer by 0.0s)
+c02_07 actions 14.7s speech 14.5s 
+c03_00 actions 5.4s speech 5.4s 
+c03_01 actions 5.4s speech 5.9s 
+c03_02 actions 6.0s speech 6.4s 
+c03_03 actions 9.6s speech 10.1s 
+c03_04 actions 7.4s speech 7.7s 
+c04_00 actions 1.7s speech 4.4s 
+c04_01 actions 5.9s speech 5.6s (actions longer by 0.1s)
+c04_02 actions 11.3s speech 8.2s (actions longer by 2.8s)
+c04_03 actions 6.9s speech 5.4s (actions longer by 1.2s)
+c04_04 actions 12.6s speech 10.1s (actions longer by 2.3s)
+c04_05 actions 5.7s speech 6.1s 
+c04_06 actions 6.0s speech 7.0s 
+c04_07 actions 7.1s speech 6.3s (actions longer by 0.5s)
+c05_00 actions 2.8s speech 4.4s 
+c05_01 actions 6.3s speech 3.4s (actions longer by 2.7s)
+c05_02 actions 6.3s speech 6.6s 
+c05_03 actions 8.6s speech 7.6s (actions longer by 0.8s)
+c05_04 actions 12.4s speech 8.4s (actions longer by 3.7s)
+c05_05 actions 7.6s speech 7.9s 
+c06_00 actions 13.1s speech 12.9s 
+c06_01 actions 4.4s speech 6.8s 
+c06_02 actions 8.2s speech 9.4s 
+c06_03 actions 11.6s speech 11.4s 
+c06_04 actions 16.3s speech 16.1s 
+c07_00 actions 5.3s speech 9.1s 
+c07_01 actions 11.2s speech 11.7s 
+c07_02 actions 6.6s speech 8.4s 
+c07_03 actions 10.0s speech 9.9s 
+c08_00 actions 7.4s speech 8.2s 
+c08_01 actions 6.0s speech 6.0s 
+total 441.1s frames 11697 page errors none selection fixups 8

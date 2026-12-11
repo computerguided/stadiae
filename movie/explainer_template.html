@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stadiæ explained</title>
+<style>
+  :root {
+    --bg: #f4f2ec; --panel: #fbfaf7; --ink: #1c2330; --muted: #6a7280; --line: #dcd8cd;
+    --accent: #1f5fbf; --accent-ink: #ffffff; --hover: #ebe7dc;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0e1116; --panel: #161a22; --ink: #e7eaf0; --muted: #98a1b0; --line: #2a303b;
+    --accent: #6ea8ff; --accent-ink: #0e1116; --hover: #1f2530;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: baseline; gap: 14px; padding: 14px 20px 6px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  header span { color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; padding: 8px 20px 20px;
+    max-width: 1640px; margin: 0 auto; }
+  @media (max-width: 980px) { main { grid-template-columns: minmax(0, 1fr); } }
+  #player { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  #stage { position: relative; aspect-ratio: 16 / 9; width: 100%; cursor: pointer; background: var(--panel); }
+  #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #bigplay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; opacity: 0; transition: opacity .2s; }
+  #bigplay.show { opacity: 1; }
+  #bigplay div { width: 92px; height: 92px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 78%, transparent);
+    display: flex; align-items: center; justify-content: center; }
+  #bigplay svg { fill: var(--panel); width: 40px; height: 40px; margin-left: 6px; }
+  #caption { min-height: 6em; padding: 12px 20px 10px; font-size: 17px; line-height: 1.45; border-top: 1px solid var(--line);
+    text-wrap: pretty; }
+  #caption.off { display: none; }
+  #capk:not(:empty) { display: inline-block; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent-ink);
+    background: var(--accent); border-radius: 5px; padding: 1px 8px; margin-right: 10px; vertical-align: 2px; }
+  #capk:not(:empty) + span { font-weight: 600; }
+  button:disabled { opacity: .4; cursor: default; }
+  details { margin: 10px 8px 4px; font-size: 13px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
+  details dl { margin: 8px 0 0; }
+  details dt { font-weight: 600; margin-top: 7px; }
+  details dd { margin: 0; color: var(--muted); }
+  #seek { position: relative; height: 26px; margin: 0 14px; cursor: pointer; touch-action: none; }
+  #segs { position: absolute; left: 0; right: 0; top: 10px; height: 6px; display: flex; gap: 3px; }
+  #segs i { display: block; height: 100%; background: var(--line); border-radius: 3px; position: relative; overflow: hidden; }
+  #segs i b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); }
+  #knob { position: absolute; top: 6px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 0 3px var(--panel); pointer-events: none; }
+  #tip { position: absolute; bottom: 26px; transform: translateX(-50%); background: var(--ink); color: var(--panel);
+    font-size: 12px; padding: 3px 8px; border-radius: 5px; white-space: nowrap; pointer-events: none; display: none; }
+  #controls { display: flex; align-items: center; gap: 6px; padding: 4px 12px 10px; flex-wrap: wrap; }
+  button, select { font: inherit; color: var(--ink); background: transparent; border: 1px solid transparent;
+    border-radius: 7px; cursor: pointer; }
+  #controls button { height: 36px; min-width: 36px; padding: 0 8px; display: inline-flex; align-items: center;
+    justify-content: center; gap: 6px; }
+  #controls button:hover, select:hover { background: var(--hover); }
+  #controls button svg { width: 18px; height: 18px; fill: currentColor; }
+  #play { background: var(--accent) !important; color: var(--accent-ink); min-width: 44px !important; }
+  #time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; margin: 0 8px; }
+  .grow { flex: 1; }
+  .ctl { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-left: 6px; }
+  select { height: 30px; padding: 0 4px; border-color: var(--line); background: var(--panel); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button { height: 28px !important; min-width: 0 !important; border-radius: 0; padding: 0 8px !important;
+    font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .seg button.on { background: var(--ink) !important; color: var(--panel); }
+  button.toggle.on { background: var(--hover); border-color: var(--line); }
+  aside { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; align-self: start; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 4px 8px 8px; font-weight: 600; }
+  #chapters { list-style: none; margin: 0; padding: 0; }
+  #chapters button { width: 100%; text-align: left; padding: 8px 8px; display: grid; grid-template-columns: 24px 1fr auto;
+    gap: 6px; align-items: baseline; }
+  #chapters button:hover { background: var(--hover); }
+  #chapters button.on { background: var(--hover); border-color: var(--line); font-weight: 600; }
+  #chapters .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  #chapters .d { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 400; }
+  #chapters button.done .n { color: var(--accent); }
+  .keys { color: var(--muted); font-size: 12.5px; margin: 12px 8px 4px; line-height: 1.7; }
+  kbd { font: 11.5px ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 4px; padding: 0 5px; background: var(--bg); color: var(--ink); }
+  .note { color: var(--muted); font-size: 12px; margin: 12px 8px 4px; }
+  /* full screen: the player itself is the full-screen element; .fill is the same layout inside the window */
+  #player:fullscreen { border: 0; border-radius: 0; width: 100vw; height: 100vh; display: flex; flex-direction: column; }
+  #player:fullscreen #stage { flex: 1 1 0; min-height: 0; aspect-ratio: auto; }
+  #player:-webkit-full-screen { border: 0; border-radius: 0; width: 100vw; height: 100vh; display: flex; flex-direction: column; }
+  #player:-webkit-full-screen #stage { flex: 1 1 0; min-height: 0; aspect-ratio: auto; }
+  #player.fill { position: fixed; inset: 0; z-index: 50; border: 0; border-radius: 0; display: flex; flex-direction: column; }
+  #player.fill #stage { flex: 1 1 0; min-height: 0; aspect-ratio: auto; }
+  /* the page fills the window: the stage takes all the room that is left, the picture is fitted into it */
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  header { padding: 10px 20px 4px; }
+  main { flex: 1 1 0; min-height: 0; max-width: none; margin: 0; width: 100%; grid-template-columns: minmax(0, 1fr) clamp(260px, 22vw, 340px);
+    grid-template-rows: minmax(0, 1fr); padding: 6px 16px 14px; }
+  #player { display: flex; flex-direction: column; min-height: 0; }
+  #stage { flex: 1 1 0; min-height: 0; aspect-ratio: auto; }
+  #caption { min-height: 0; flex: none; }
+  aside { align-self: stretch; overflow-y: auto; min-height: 0; }
+  @media (max-width: 980px) {
+    body { overflow: auto; height: auto; }
+    main { display: block; flex: none; padding: 6px 12px 14px; }
+    #player { display: block; }
+    #stage { aspect-ratio: 16 / 9; }
+    aside { margin-top: 14px; overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stadiæ: from the method to a working diagram</h1>
+  <span>An animated, narrated walk-through of the editor in eight chapters. The pictures are the real application at its normal size, played back from a recorded session.</span>
+</header>
+<main>
+  <div id="player">
+    <div id="stage" title="Click to play or pause">
+      <canvas id="cv"></canvas>
+      <div id="bigplay" class="show"><div><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></div></div>
+    </div>
+    <div id="caption" aria-live="polite"><b id="capk"></b><span id="capt"></span></div>
+    <div id="seek"><div id="segs"></div><div id="knob"></div><div id="tip"></div></div>
+    <div id="controls">
+      <button id="prevc" title="Previous chapter (P)"><svg viewBox="0 0 24 24"><path d="M5 5h2.5v14H5zM20 5v14l-11-7z"/></svg></button>
+      <button id="prevs" title="Previous step (,)"><svg viewBox="0 0 24 24"><path d="M16 5v14L6 12z"/></svg></button>
+      <button id="play" title="Play / pause (Space)"><svg viewBox="0 0 24 24"><path id="playicon" d="M6 4l14 8-14 8z"/></svg></button>
+      <button id="nexts" title="Next step (.)"><svg viewBox="0 0 24 24"><path d="M8 5v14l10-7z"/></svg></button>
+      <button id="nextc" title="Next chapter (N)"><svg viewBox="0 0 24 24"><path d="M16.5 5H19v14h-2.5zM4 5v14l11-7z"/></svg></button>
+      <span id="time">0:00 / 0:00</span>
+      <span class="grow"></span>
+      <span class="ctl">Speed
+        <select id="speed"><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select></span>
+      <button id="stopend" class="toggle" title="Pause at the end of each chapter">Pause per chapter</button>
+      <button id="voice" class="toggle on" title="Voice-over (V)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM15.5 8.5a5 5 0 010 7l-1.2-1.2a3.3 3.3 0 000-4.6zM18 6a8.5 8.5 0 010 12l-1.2-1.2a6.8 6.8 0 000-9.6z"/></svg>Voice</button>
+      <button id="cc" class="toggle on" title="Captions (C)">CC</button>
+      <button id="theme" title="Light / dark (T)"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zm0 2v14a7 7 0 010-14z"/></svg></button>
+      <button id="fs" title="Full screen (F)"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg></button>
+    </div>
+  </div>
+  <aside>
+    <h2>Chapters</h2>
+    <ol id="chapters"></ol>
+    <div class="keys">
+      <kbd>Space</kbd> play / pause &nbsp; <kbd>←</kbd> <kbd>→</kbd> 5 s<br>
+      <kbd>,</kbd> <kbd>.</kbd> step &nbsp; <kbd>P</kbd> <kbd>N</kbd> chapter &nbsp; <kbd>1</kbd>…<kbd>8</kbd> chapters 1–8<br>
+      <kbd>V</kbd> voice &nbsp; <kbd>C</kbd> captions<br>
+      <kbd>F</kbd> full screen &nbsp; <kbd>T</kbd> theme
+    </div>
+    <details>
+      <summary>Words used</summary>
+      <dl>
+        <dt>FCM</dt><dd>The Functional Components Method: a way to design embedded software as components that only exchange messages. Stadiæ is an editor for it. The method is documented at github.com/computerguided/FCM.</dd>
+        <dt>Device</dt><dd>One piece of software: a set of functional components and handlers that share one message queue.</dd>
+        <dt>Functional component</dt><dd>One unit of behaviour with one responsibility. It never calls another component and shares no variables with one. It only sends and receives messages.</dd>
+        <dt>Interface, message</dt><dd>An interface is a named group of messages that components agree on. A message can carry typed parameters.</dd>
+        <dt>Handler</dt><dd>The edge of the device. It turns events from the asynchronous world (interrupts, radios, buttons) into messages, and offers functions that return at once; the answer comes back as a message.</dd>
+        <dt>Run to completion</dt><dd>The device takes one message from the queue at a time and finishes its transition before it takes the next. No races, no locks, no half finished states.</dd>
+        <dt>State machine</dt><dd>What a component does: in a state, a message triggers a transition, which runs an action and moves to the next state.</dd>
+        <dt>START, H, *</dt><dd>The three markers of a state machine: the black dot where it begins, history (the last state), and any state.</dd>
+        <dt>Choice-point</dt><dd>A point where a transition splits, depending on a condition.</dd>
+        <dt>Connector, length</dt><dd>The direction an arrow leaves its state or component (right, left, up, down) and, for up and down, how far it runs before it turns. They steer the layout of a diagram.</dd>
+      </dl>
+    </details>
+    <div class="note">The screenshots are taken from the real <code>stadiae.html</code> at its normal size while a script follows the narration: the cursor, the clicks, the rings and the key caps are drawn by this page from that log. The diagrams in the app are small. Where one is the subject, the view zooms in, and says so ("Zoomed in"); the window itself is not changed.
+      The voice-over clips are in the <code>stadiae_explainer_voice</code> folder next to this page, the pictures in <code>stadiae_explainer_img</code>.</div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+(function () {
+var W = 1920, H = 1080, cv = document.getElementById("cv"), g = cv.getContext("2d");
+var BG = { light: "#fbfaf7", dark: "#161a22" }, dark = false;
+function setTheme(d) { dark = d; document.documentElement.setAttribute("data-theme", d ? "dark" : "light"); }
+setTheme(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+var SANS = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+function cl(x, a, b) { return Math.max(a === undefined ? 0 : a, Math.min(b === undefined ? 1 : b, x)); }
+function lin(t, a, b) { return cl((t - a) / (b - a)); }
+function ez(t, a, b) { var x = lin(t, a, b); return x * x * (3 - 2 * x); }
+
+// ---- What was recorded: the narration, the length of each clip, and the log of the session ----
+//<narration>
+@@NARR@@
+//</narration>
+/*<voice>*/@@VOICE@@/*</voice>*/
+/*<scene>*/@@SCENE@@/*</scene>*/
+
+// ---- The log, sorted by kind. Everything that is drawn is a function of the time in the log. ----
+var IMGDIR = "stadiae_explainer_img/", SNAP = [], PART = [], CUR = [], CLK = [], HL = [], KEY = [], ZM = [], CARD = [];
+SCENE.events.forEach(function (e) {
+  ({ snap: e.r ? PART : SNAP, cursor: CUR, click: CLK, hl: HL, key: KEY, zoom: ZM, card: CARD }[e.k] || []).push(e);
+});
+[SNAP, PART, CUR, CLK, HL, KEY, ZM, CARD].forEach(function (a) { a.sort(function (p, q) { return p.t - q.t; }); });
+function lastBefore(a, t) {                       // index of the last event at or before t, or -1
+  var lo = 0, hi = a.length - 1, r = -1;
+  while (lo <= hi) { var m = (lo + hi) >> 1; if (a[m].t <= t) { r = m; lo = m + 1; } else hi = m - 1; }
+  return r;
+}
+
+// ---- Pictures: loaded in order of use, a few at a time; the picture that is wanted jumps the queue ----
+var IM = {}, inflight = 0, queue = SNAP.concat(PART).map(function (e) { return e.img; }), qi = 0;
+function getImg(name) {
+  var o = IM[name];
+  if (!o) { o = IM[name] = { im: new Image(), ok: false }; o.im.onload = function () { o.ok = true; again(); pump(); }; o.im.onerror = function () { o.ok = false; o.err = true; pump(); }; o.im.src = IMGDIR + name; inflight++; }
+  return o.ok ? o.im : null;
+}
+function pump() {
+  inflight = 0; for (var k in IM) if (!IM[k].ok && !IM[k].err) inflight++;
+  while (inflight < 4 && qi < queue.length) { var n = queue[qi++]; if (!IM[n]) getImg(n); }
+}
+// ---- Timeline: every step lasts as long as its clip; the log runs inside it ----
+var CH = [], START = [], TOTAL = 0, STEPS = [], k0 = 0;
+NARR.forEach(function (n, ci) {
+  var p = 0, q = n.steps.map(function (text, i) {
+    var s = SCENE.steps[k0 + i], nx = SCENE.steps[k0 + i + 1], au = (VOICE.d[ci] || [])[i] || 0;
+    var iv = (nx ? nx.start : SCENE.end) - s.start;
+    var d = Math.max(au ? au + 0.7 : text.length / 15 + 1, 0.65 * iv);
+    var o = { a0: s.start, iv: iv, d: d, p: p, rate: iv / d, text: text, au: au };
+    p += d; return o;
+  });
+  k0 += n.steps.length;
+  CH.push({ title: n.title, q: q, len: p });
+  START.push(TOTAL); q.forEach(function (o) { STEPS.push(TOTAL + o.p); }); TOTAL += p;
+});
+
+// ---- Drawing ----
+var CURSOR = new Path2D("M3 2l15 9.2-6.4 1.6 3.7 7-2.7 1.4-3.7-7L4.6 19z");
+function rrect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function viewOf(r) {                              // the part of the window that fills the stage
+  if (!r) return [0, 0, W, H];
+  var s = Math.min(W / r[2], H / r[3]), vw = W / s, vh = H / s;
+  return [cl(r[0] + r[2] / 2 - vw / 2, 0, Math.max(0, W - vw)), cl(r[1] + r[3] / 2 - vh / 2, 0, Math.max(0, H - vh)), vw, vh];
+}
+function cameraAt(tau) {
+  var j = lastBefore(ZM, tau), to = j < 0 ? viewOf(null) : viewOf(ZM[j].r), from = j < 1 ? viewOf(null) : viewOf(ZM[j - 1].r);
+  var u = j < 0 ? 1 : ez(tau - ZM[j].t, 0, 0.9), v = from.map(function (x, i) { return x + (to[i] - x) * u; });
+  return { v: v, zf: W / v[2], label: j >= 0 && ZM[j].r ? ZM[j].label : (j >= 1 ? ZM[j - 1].label : ""), amount: j < 0 ? 0 : (ZM[j].r ? u : 1 - u) };
+}
+function drawBase(tau) {
+  var i = lastBefore(SNAP, tau), im = i >= 0 ? getImg(SNAP[i].img) : null, k = i;
+  while (!im && k > 0) im = getImg(SNAP[--k].img);                          // not here yet: the nearest one that is
+  if (!im) return SNAP[0] ? getImg(SNAP[0].img) : 0;
+  var x = i >= 0 ? tau - SNAP[i].t : 1;
+  if (i > 0 && x < 0.14) { var pv = getImg(SNAP[i - 1].img); if (pv) { g.drawImage(pv, 0, 0, W, H); g.globalAlpha = x / 0.14; } }
+  g.drawImage(im, 0, 0, W, H); g.globalAlpha = 1;
+  var pj = lastBefore(PART, tau);                                          // while zoomed: the part at three times the detail
+  if (pj >= 0 && i >= 0 && PART[pj].t >= SNAP[i].t) {
+    var cz = lastBefore(ZM, tau);
+    if (cz >= 0 && ZM[cz].r) { var pm = getImg(PART[pj].img), r = PART[pj].r; if (pm) { g.drawImage(pm, r[0], r[1], r[2], r[3]); } }
+  }
+}
+function cursorAt(tau) {
+  var i = lastBefore(CUR, tau); if (i < 0) return null;
+  var e = CUR[i], p = i ? CUR[i - 1] : e, u = e.ms ? cl((tau - e.t) / (e.ms / 1000)) : 1;
+  u = u * u * (3 - 2 * u);
+  return [p.x + (e.x - p.x) * u, p.y + (e.y - p.y) * u];
+}
+function wrapText(s, maxw) {
+  var words = s.split(" "), lines = [], cur = "";
+  words.forEach(function (w) { var t = cur ? cur + " " + w : w; if (cur && g.measureText(t).width > maxw) { lines.push(cur); cur = w; } else cur = t; });
+  lines.push(cur); return lines;
+}
+function drawOverlay(tau, cam, k, ox, oy) {
+  var zf = cam.zf, vx = cam.v[0], vy = cam.v[1], S = k * zf;
+  function sx(x) { return ox + (x - vx) * S; } function sy(y) { return oy + (y - vy) * S; }
+  var ci = lastBefore(CARD, tau), card = ci < 0 ? true : CARD[ci].on;
+  if (card) return;
+  // highlight ring and its tag
+  var hi = lastBefore(HL, tau);
+  if (hi >= 0) {
+    var e = HL[hi], pv = hi ? HL[hi - 1] : null, u = tau - e.t, fa = Math.min(1, u / 0.35), ring = null, a = 0, tag = null, ta = 0;
+    if (e.on) {
+      ring = e.r; a = pv && pv.on ? 1 : fa;
+      if (pv && pv.on) { var m = ez(u, 0, 0.45); ring = e.r.map(function (x, i) { return pv.r[i] + (x - pv.r[i]) * m; }); }
+      if (e.label) { tag = e; ta = pv && pv.on && pv.label ? 1 : fa; } else if (pv && pv.on && pv.label) { tag = pv; ta = 1 - fa; }
+    } else if (pv && pv.on) { ring = pv.r; a = 1 - fa; if (pv.label) { tag = pv; ta = 1 - fa; } }
+    if (ring && a > 0) {
+      var pad = 6, f = k * Math.min(zf, 2.2), glow = (4 + 8 * (0.5 + 0.5 * Math.sin(tau * Math.PI * 2 / 1.6))) * f, lw = 4 * f;
+      var rx = sx(ring[0]), ry = sy(ring[1]), rw = ring[2] * S, rh = ring[3] * S;
+      g.save(); g.globalAlpha = a;
+      g.strokeStyle = "rgba(232,89,12,.25)"; g.lineWidth = glow; rrect(rx - (lw + glow) / 2, ry - (lw + glow) / 2, rw + lw + glow, rh + lw + glow, 12 * f + glow / 2); g.stroke();
+      g.strokeStyle = "#e8590c"; g.lineWidth = lw; rrect(rx, ry, rw, rh, 12 * f); g.stroke();
+      g.restore();
+      if (tag && ta > 0 && tag.tag) {                                       // the tag is drawn in window pixels, next to the ring
+        var R = [sx(ring[0] + pad), sy(ring[1] + pad), (ring[2] - 2 * pad) * S, (ring[3] - 2 * pad) * S], tg = tag.tag, r0 = tag.r;
+        var where = tg[1] >= r0[1] + r0[3] - 2 ? "below" : tg[0] >= r0[0] + r0[2] ? "right" : tg[0] + tg[2] <= r0[0] + 2 ? "left" : "above";
+        var fs = 21 * k, pd = 8 * k, px = 15 * k;
+        g.font = "600 " + fs + "px " + SANS;
+        var lines = wrapText(tag.label, 620 * k - 2 * px), tw = 0; lines.forEach(function (l) { tw = Math.max(tw, g.measureText(l).width); });
+        tw += 2 * px; var th = lines.length * fs * 1.25 + 2 * pd, tx, ty;
+        if (where === "right") { tx = R[0] + R[2] + 22 * k; ty = R[1] + (R[3] - th) / 2; }
+        else if (where === "left") { tx = R[0] - tw - 22 * k; ty = R[1] + (R[3] - th) / 2; }
+        else if (where === "above") { tx = R[0]; ty = R[1] - th - 18 * k; }
+        else { tx = R[0]; ty = R[1] + R[3] + 18 * k; }
+        tx = cl(tx, ox + 14 * k, ox + W * k - tw - 14 * k); ty = cl(ty, oy + 10 * k, oy + H * k - th - 10 * k);
+        g.save(); g.globalAlpha = ta; g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 14 * k; g.shadowOffsetY = 4 * k;
+        g.fillStyle = "#e8590c"; rrect(tx, ty, tw, th, 9 * k); g.fill(); g.shadowColor = "transparent";
+        g.fillStyle = "#fff"; g.textBaseline = "top"; lines.forEach(function (l, i) { g.fillText(l, tx + px, ty + pd + i * fs * 1.25 + fs * 0.12); });
+        g.restore();
+      }
+    }
+  }
+  // click ripple
+  var ki = lastBefore(CLK, tau);
+  if (ki >= 0 && tau - CLK[ki].t < 0.5) {
+    var uu = (tau - CLK[ki].t) / 0.5, rr = (7 * (0.4 + 3 * uu)) * k * Math.min(zf, 1.6);
+    g.save(); g.globalAlpha = 0.95 * (1 - uu); g.strokeStyle = "rgba(43,42,143,.9)"; g.lineWidth = 3 * k;
+    g.beginPath(); g.arc(sx(CLK[ki].x), sy(CLK[ki].y), rr, 0, 7); g.stroke(); g.restore();
+  }
+  // key cap
+  var yi = lastBefore(KEY, tau);
+  if (yi >= 0 && KEY[yi].on) {
+    var ke = KEY[yi]; g.save(); g.font = "600 " + 19 * k + "px " + SANS; var kw = g.measureText(ke.text).width + 24 * k, kh = 33 * k;
+    g.globalAlpha = Math.min(1, (tau - ke.t) / 0.2); g.fillStyle = "#111"; g.strokeStyle = "#fff"; g.lineWidth = 2 * k;
+    rrect(sx(ke.x), sy(ke.y), kw, kh, 7 * k); g.fill(); g.stroke(); g.fillStyle = "#fff"; g.textBaseline = "middle"; g.fillText(ke.text, sx(ke.x) + 12 * k, sy(ke.y) + kh / 2 + k); g.restore();
+  }
+  // cursor
+  var c = cursorAt(tau);
+  if (c) {
+    var cs = 34 / 24 * k * Math.min(zf, 1.6) * 1; g.save(); g.translate(sx(c[0] - 4), sy(c[1] - 3)); g.scale(cs, cs);
+    g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 3 * k; g.shadowOffsetY = 2 * k;
+    g.fillStyle = "#fff"; g.strokeStyle = "#111"; g.lineWidth = 1.4; g.lineJoin = "round"; g.fill(CURSOR); g.stroke(CURSOR); g.restore();
+  }
+}
+function drawChip(cam, k, ox, oy) {
+  if (cam.amount < 0.5 || cam.zf < 1.05) return;
+  var s = (cam.label || "Zoomed in") + "  ×" + cam.zf.toFixed(1), fs = 17 * k;
+  g.save(); g.globalAlpha = lin(cam.amount, 0.5, 1); g.font = "600 " + fs + "px " + SANS;
+  var w = g.measureText(s).width + 28 * k, h = 32 * k;
+  g.fillStyle = "rgba(17,17,17,.78)"; rrect(ox + 16 * k, oy + 16 * k, w, h, 16 * k); g.fill();
+  g.fillStyle = "#fff"; g.textBaseline = "middle"; g.fillText(s, ox + 30 * k, oy + 16 * k + h / 2 + k); g.restore();
+}
+function drawScene(tau) {
+  var s = Math.min(cv.width / W, cv.height / H), ox = (cv.width - W * s) / 2, oy = (cv.height - H * s) / 2;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = BG[dark ? "dark" : "light"]; g.fillRect(0, 0, cv.width, cv.height);
+  var cam = cameraAt(tau), S = s * cam.zf;
+  g.save(); g.beginPath(); g.rect(ox, oy, W * s, H * s); g.clip();
+  g.setTransform(S, 0, 0, S, ox - cam.v[0] * S, oy - cam.v[1] * S); g.imageSmoothingQuality = "high";
+  drawBase(tau);
+  g.setTransform(1, 0, 0, 1, 0, 0);   // the overlays are drawn in window pixels
+  drawOverlay(tau, cam, s, ox, oy);
+  g.restore();
+  drawChip(cam, s, ox, oy);
+}
+
+// ---- Player ----
+var T = 0, playing = false, speed = 1, last = 0, stopEnd = false, showCC = true;
+var $ = function (id) { return document.getElementById(id); };
+function chapterAt(t) { for (var i = CH.length - 1; i >= 0; i--) if (t >= START[i]) return i; return 0; }
+function locate(t) {
+  t = cl(t, 0, TOTAL - 0.001);
+  var c = chapterAt(t), tp = t - START[c], q = CH[c].q, i = q.length - 1;
+  while (i > 0 && tp < q[i].p) i--;
+  return { c: c, i: i, tp: tp, p: tp - q[i].p, q: q[i] };
+}
+function tauOf(L) { return L.q.a0 + Math.min(L.q.iv, L.p * L.q.rate); }
+function fmt(s) { s = Math.floor(s); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
+function resize() {
+  var r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); render();
+}
+var capKey = "";
+function render() {
+  var L = locate(T), c = L.c;
+  drawScene(tauOf(L));
+  if (capKey !== c + "_" + L.i) { capKey = c + "_" + L.i; $("capk").textContent = ""; $("capt").textContent = L.q.text; }
+  $("time").textContent = fmt(T) + " / " + fmt(TOTAL);
+  $("knob").style.left = (T / TOTAL * 100) + "%";
+  var segs = $("segs").children, items = $("chapters").children;
+  for (var i = 0; i < CH.length; i++) {
+    segs[i].firstChild.style.width = (cl((T - START[i]) / CH[i].len) * 100) + "%";
+    items[i].firstChild.className = i === c ? "on" : i < c ? "done" : "";
+  }
+  // keep the pictures that come next on their way
+  var tau = tauOf(L), si = lastBefore(SNAP, tau); for (var n = 0; n < 3; n++) if (SNAP[si + n]) getImg(SNAP[si + n].img);
+}
+
+// ---- Voice-over: one clip per step, started and kept in step by the player ----
+var voiceOn = true, voiceOK = VOICE.d.length > 0, clips = {}, cur = null, curKey = "", tried = 0;
+function clip(c, i) {
+  var k = c + "_" + i;
+  if (!clips[k]) {
+    clips[k] = new Audio(VOICE.dir + "c" + ("0" + (c + 1)).slice(-2) + "_" + ("0" + i).slice(-2) + ".mp3");
+    clips[k].preload = "auto"; clips[k].onerror = function () { voiceOK = false; showVoice(); };
+  }
+  return clips[k];
+}
+function hush() { if (cur && !cur.paused) cur.pause(); }
+function startClip(p) {
+  tried = performance.now();
+  try { cur.currentTime = p; } catch (e) {}
+  cur.playbackRate = speed;
+  var pr = cur.play(); if (pr && pr.catch) pr.catch(function () {});
+}
+function syncVoice() {
+  if (!playing || !voiceOn || !voiceOK) return hush();
+  var L = locate(T), k = L.c + "_" + L.i;
+  if (!L.q.au || L.p > L.q.au - 0.12) { if (curKey !== k) hush(); return; }
+  if (curKey !== k) {
+    hush(); cur = clip(L.c, L.i); curKey = k; startClip(L.p);
+    if (L.i + 1 < CH[L.c].q.length) clip(L.c, L.i + 1); else if (L.c + 1 < CH.length) clip(L.c + 1, 0);
+  } else if (cur.paused) { if (performance.now() - tried > 500) startClip(L.p); }
+  else if (Math.abs(cur.currentTime - L.p) > 0.4) cur.currentTime = L.p;
+}
+function showVoice() {
+  var b = $("voice"); b.classList.toggle("on", voiceOn && voiceOK); b.disabled = !voiceOK;
+  b.title = voiceOK ? "Voice-over (V)" : "The voice-over files were not found next to this page";
+}
+function tick(now) {
+  if (!playing) return;
+  var dt = Math.min(0.1, (now - last) / 1000) * speed, c0 = chapterAt(T); last = now; T += dt;
+  if (T >= TOTAL) { T = TOTAL; setPlaying(false); }
+  else if (stopEnd && chapterAt(T) !== c0) { T = START[c0 + 1] - 0.45; setPlaying(false); }
+  syncVoice();
+  if (playing && cur && !cur.paused && cur.currentTime > 0.05) {         // the clip is the clock while it plays
+    var L = locate(T);
+    if (curKey === L.c + "_" + L.i) { var e = cur.currentTime - L.p; T += Math.abs(e) > 0.3 ? e : e * 0.15; }
+  }
+  render(); if (playing) requestAnimationFrame(tick);
+}
+function setPlaying(p) {
+  if (p && T >= TOTAL - 0.01) T = 0;
+  playing = p; $("playicon").setAttribute("d", p ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M6 4l14 8-14 8z");
+  if (p) $("bigplay").className = "";
+  if (p) { last = performance.now(); tried = 0; requestAnimationFrame(tick); }
+  syncVoice();
+}
+function seek(t) { T = cl(t, 0, TOTAL); render(); syncVoice(); }
+function step(dir) {
+  var i;
+  if (dir > 0) { for (i = 0; i < STEPS.length; i++) if (STEPS[i] > T + 0.05) return seek(STEPS[i] + 0.01); return seek(TOTAL); }
+  for (i = STEPS.length - 1; i >= 0; i--) if (STEPS[i] < T - (playing ? 1.5 : 0.25)) return seek(STEPS[i] + 0.01);
+  seek(0);
+}
+function chapter(dir) {
+  var c = chapterAt(T);
+  if (dir < 0) seek(T - START[c] > 2 || c === 0 ? START[c] : START[c - 1]); else seek(c + 1 < CH.length ? START[c + 1] : TOTAL);
+}
+var againT = 0;
+function again() { if (!playing && !againT) againT = setTimeout(function () { againT = 0; render(); }, 30); }
+function toggleFS() {
+  var p = $("player"), fse = document.fullscreenElement || document.webkitFullscreenElement;
+  var fill = function () { p.classList.add("fill"); resize(); };
+  if (fse) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+  if (p.classList.contains("fill")) { p.classList.remove("fill"); resize(); return; }
+  var req = p.requestFullscreen || p.webkitRequestFullscreen;
+  if (!req) { fill(); return; }
+  try { var r = req.call(p); if (r && r.catch) r.catch(fill); } catch (e) { fill(); }
+}
+
+// build the chapter list and the seek bar
+CH.forEach(function (c, i) {
+  var seg = document.createElement("i"); seg.style.flex = c.len + " 0 0"; seg.appendChild(document.createElement("b")); $("segs").appendChild(seg);
+  var li = document.createElement("li"), b = document.createElement("button");
+  b.innerHTML = '<span class="n">' + (i + 1) + '</span><span></span><span class="d">' + fmt(c.len) + "</span>";
+  b.children[1].textContent = c.title; b.onclick = function () { seek(START[i]); if (!playing) setPlaying(true); };
+  li.appendChild(b); $("chapters").appendChild(li);
+});
+(function () {
+  var bar = $("seek"), tip = $("tip"), drag = false;
+  function at(e) { var r = bar.getBoundingClientRect(); return cl((e.clientX - r.left) / r.width) * TOTAL; }
+  bar.addEventListener("pointerdown", function (e) { drag = true; bar.setPointerCapture(e.pointerId); seek(at(e)); });
+  bar.addEventListener("pointermove", function (e) {
+    var t = at(e), c = chapterAt(Math.min(t, TOTAL - 0.01));
+    tip.style.display = "block"; tip.style.left = (t / TOTAL * 100) + "%"; tip.textContent = (c + 1) + " · " + CH[c].title + " · " + fmt(t);
+    if (drag) seek(t);
+  });
+  bar.addEventListener("pointerup", function () { drag = false; });
+  bar.addEventListener("pointerleave", function () { tip.style.display = "none"; });
+})();
+$("stage").onclick = function () { setPlaying(!playing); };
+$("play").onclick = function () { setPlaying(!playing); };
+$("prevc").onclick = function () { chapter(-1); }; $("nextc").onclick = function () { chapter(1); };
+$("prevs").onclick = function () { step(-1); }; $("nexts").onclick = function () { step(1); };
+$("speed").onchange = function () { speed = +this.value; if (cur) cur.playbackRate = speed; };
+$("stopend").onclick = function () { stopEnd = !stopEnd; this.classList.toggle("on", stopEnd); };
+$("cc").onclick = function () { showCC = !showCC; this.classList.toggle("on", showCC); $("caption").className = showCC ? "" : "off"; resize(); };
+$("voice").onclick = function () { voiceOn = !voiceOn; showVoice(); syncVoice(); };
+$("theme").onclick = function () { setTheme(!dark); render(); };
+$("fs").onclick = toggleFS;
+document.addEventListener("keydown", function (e) {
+  if (e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  var k = e.key;
+  if (k === "Escape") { if ($("player").classList.contains("fill")) toggleFS(); return; }
+  if (k === " ") setPlaying(!playing);
+  else if (k === "ArrowRight") seek(T + 5); else if (k === "ArrowLeft") seek(T - 5);
+  else if (k === ".") step(1); else if (k === ",") step(-1);
+  else if (k === "n" || k === "N" || k === "ArrowDown") chapter(1); else if (k === "p" || k === "P" || k === "ArrowUp") chapter(-1);
+  else if (k === "c" || k === "C") $("cc").onclick(); else if (k === "f" || k === "F") toggleFS(); else if (k === "t" || k === "T") $("theme").onclick();
+  else if (k === "v" || k === "V") { if (voiceOK) $("voice").onclick(); }
+  else if (k >= "1" && k <= "9") { if (START[+k - 1] !== undefined) seek(START[+k - 1]); }
+  else if (k === "Home") seek(0); else if (k === "End") seek(TOTAL);
+  else return;
+  e.preventDefault();
+});
+window.addEventListener("resize", resize);
+["fullscreenchange", "webkitfullscreenchange"].forEach(function (e) { document.addEventListener(e, function () { resize(); setTimeout(resize, 150); }); });
+if (window.ResizeObserver) new ResizeObserver(resize).observe($("stage"));
+// start position from the address: #t=seconds, or #c=chapter with optionally &s=step
+var m = /[#&]c=(\d+)/.exec(location.hash), m2 = /[#&]s=(\d+)/.exec(location.hash);
+if (m && CH[+m[1] - 1]) T = START[+m[1] - 1] + (m2 && CH[+m[1] - 1].q[+m2[1]] ? CH[+m[1] - 1].q[+m2[1]].p + 0.01 : 0);
+m = /[#&]t=([\d.]+)/.exec(location.hash); if (m) T = cl(+m[1], 0, TOTAL);
+window.STADIAE = { seek: seek, play: setPlaying, total: function () { return TOTAL; }, starts: START, steps: STEPS,
+  state: function () { var L = locate(T); return { t: +T.toFixed(2), step: (L.c + 1) + "_" + L.i, into: +L.p.toFixed(2), tau: +tauOf(L).toFixed(2), clip: curKey, clipAt: cur ? +cur.currentTime.toFixed(2) : -1,
+    sounding: !!cur && !cur.paused, voice: voiceOn && voiceOK }; } };
+showVoice(); pump();
+resize();
+if (T > 0) $("bigplay").className = "";
+})();
+</script>
+</body>
+</html>
