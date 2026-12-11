@@ -35,7 +35,8 @@ The single HTML file is organised as three logical layers:
 │     └── generatePlantUML ──┼── renderDiagram                │
 │                            │       │                        │
 │                            │       └── mask + click lookup  │
-│                            └── refresh (lists + table)      │
+│                            └── refresh (tree, inspector,    │
+│                                         transitions table)  │
 │   Dialogs, file I/O, menu/toolbar wiring                    │
 │ </script>                                                   │
 └─────────────────────────────────────────────────────────────┘
@@ -179,7 +180,7 @@ Model = {
   // Free-text device specification. A developer-facing document that
   // describes the device as a whole. Lives on Model (one per file),
   // persisted in JSON, never written to PlantUML. Edited via the
-  // Device Specification panel below the canvas.
+  // Device Specification panel in the inspector.
   deviceSpecification: String,
   // Device-wide type definitions. Reference material describing the
   // domain types used in parameter and state-variable type fields.
@@ -237,7 +238,7 @@ Some subtleties worth noting:
 
 - **States, choice-points, and transitions are component-local.** A transition cannot reference a state in another component — transitions always stay within the component that owns them.
 
-- **Components have `name` plus optional `displayName`.** Same convention as states. `name` is identifier-safe and stable (it's what `Model.connections[*].component` refers to, what mask-id keys are built from, what `Selection.components` stores). `displayName` is free text shown on the rendered diagram (device-view component box, state-machine outer wrapper) and may contain `\n` markers that PlantUML interprets as line breaks. The Components list shows the display label with `\n` collapsed to spaces, so the entry stays single-line. When `displayName` is empty, the canvas falls back to `name`. Files saved before this split stored free text directly in `name`; the loader migrates them by slugging the original into a valid `name` and promoting the original text to `displayName`. Connections referring to the old name are re-keyed via a rename map built during the migration. See §4.3.
+- **Components have `name` plus optional `displayName`.** Same convention as states. `name` is identifier-safe and stable (it's what `Model.connections[*].component` refers to, what mask-id keys are built from, what `Selection.components` stores). `displayName` is free text shown on the rendered diagram (device-view component box, state-machine outer wrapper) and may contain `\n` markers that PlantUML interprets as line breaks. The navigator tree shows the display label with `\n` collapsed to spaces, so the entry stays single-line. When `displayName` is empty, the canvas falls back to `name`. Files saved before this split stored free text directly in `name`; the loader migrates them by slugging the original into a valid `name` and promoting the original text to `displayName`. Connections referring to the old name are re-keyed via a rename map built during the migration. See §4.3.
 
 - **Choice-point names don't include `CP_`.** Users enter `Whitelisted`, the model stores `Whitelisted`, but every appearance in PlantUML is rewritten as `CP_Whitelisted`. Inside transitions, however, the prefix is already baked in — `t.source === "CP_Whitelisted"`. This asymmetry is intentional: it keeps the user-visible names clean while mapping unambiguously to PlantUML tokens.
 
@@ -247,7 +248,7 @@ Some subtleties worth noting:
 
 ### 3.2 `Selection`
 
-Everything the user has currently marked. It drives the canvas highlighting, the right-panel list highlights, the transition-table row highlights, and all toolbar-button enablement rules.
+Everything the user has currently marked. It drives the canvas highlighting, the navigator-tree and inspector row highlights, the transition-table row highlights, and all toolbar-button enablement rules.
 
 ```js
 Selection = {
@@ -306,7 +307,7 @@ A Stadiæ file may contain multiple components. This section describes how that 
 
 ### 4.1 Active component and selection semantics
 
-Only one component is *active* at a time. The canvas, the States and Choice-points lists, the transitions table, and the Action panel all reflect the active component. The **Components list** in the top-right device catalogue selects which component is active — clicking a row calls `switchToComponent(idx)` and a small chevron `▸` marks the active row. Two floating buttons on the canvas handle the view-switch: a `◇ Device` button at the top-left switches to the device view, and (in device view) a `Component ▸` button at the top-right enters the currently selected component's state machine. In device view no row is marked active because the canvas is showing the device diagram, not any single component's state machine.
+Only one component is *active* at a time. The canvas (in component view), the transitions table and the Action panel reflect the active component. The **Components** group of the navigator tree (§13.1) selects which component is active: in component view, clicking another component's row calls `switchToComponent(idx)`, and clicking any child row of a component (a state, a constant, …) makes that component active first (`ensureComponentActive`). A small chevron `▸` marks the active row. The bar above the diagram handles the view switch: the `◇ Device` button switches to the device view, and (in device view) the `▸` button next to the selected component's name enters that component's state machine. In device view no row is marked active because the canvas is showing the device diagram, not any component.
 
 `Selection` is intentionally *not* partitioned per component. It's a single global set of selected elements. When the user switches components (`switchToComponent`), `Selection.clearAll()` is called, so the new active component always starts with nothing selected. This sidesteps all the edge cases that "per-component selection" would produce — stale references to a hidden component's elements, different toolbar-enablement states, canvas highlighting inconsistencies.
 
@@ -330,7 +331,7 @@ Four operations manipulate the components array. All flow through a single dialo
 
 - **Add** (`addComponent` → `openComponentDialog(null)`): prompts for name + display name, validates, appends via `makeEmptyComponent`, switches to it, pushes history. New components get a unique identifier `name`; the optional `displayName` is rendered on the canvas via `componentDisplayLabel(c)`.
 - **Rename** (`renameComponent(idx)` → `openComponentDialog(existing)`): the same dialog with both fields pre-filled. On OK with a changed `name`, the cascade helper `onComponentRenamed` updates every entry in `Model.connections` whose `component` field referenced the old name. Selection keys keyed by component name (`Selection.components`, `Selection.connections`) are also re-keyed in place so a rename doesn't drop the user's selection. The `Component → Change name…` menu action opens the same dialog for the active component.
-- **Delete** (`deleteSelectedComponent` and friends): triggered by clicking the Components list's `−` button (per-list scope), or via the global Delete keyboard shortcut when the selection narrows to deletable items only. Confirmation dialog quotes the display label, not the identifier (more readable); with several components selected, one dialog names them all. Nothing is touched until the user confirms. Removes the component(s), re-resolves `activeComponentIndex` by name so the view stays on the component the user was looking at (or moves to a surviving one), and calls `onComponentDeleted` to prune any matching connections and handler-calls. A selection that would remove every component is refused — the file must always have at least one. The global `actionDelete` short-circuits to the per-component flow when the selection contains exactly one component and nothing else, since deleting a whole state machine warrants its own confirm-first handling distinct from the bulk-delete path used for states and transitions.
+- **Delete** (`deleteSelectedComponent` and friends): triggered by the `−` action on a component's tree row or the inspector's Delete button (per-list scope), or via the global Delete keyboard shortcut when the selection narrows to deletable items only. Confirmation dialog quotes the display label, not the identifier (more readable); with several components selected, one dialog names them all. Nothing is touched until the user confirms. Removes the component(s), re-resolves `activeComponentIndex` by name so the view stays on the component the user was looking at (or moves to a surviving one), and calls `onComponentDeleted` to prune any matching connections and handler-calls. A selection that would remove every component is refused — the file must always have at least one. The global `actionDelete` short-circuits to the per-component flow when the selection contains exactly one component and nothing else, since deleting a whole state machine warrants its own confirm-first handling distinct from the bulk-delete path used for states and transitions.
 - **Switch** (`switchToComponent`): sets `activeComponentIndex`, sets `Model.activeView` to `"component"`, clears selection, triggers a refresh.
 
 All four push a history snapshot before mutating so undo correctly restores component order, names, display names, and the active-component pointer. Component-name uniqueness is essential because mask-id keys (`"comp:" + name`) and connection-cascade lookups all assume it; the validator at every entry point keeps the invariant holding.
@@ -339,7 +340,7 @@ All four push a history snapshot before mutating so undo correctly restores comp
 
 ### 4.4 Exports operate per-active-component
 
-PlantUML, PNG, and Markdown exports use whatever the active component is at the time. To export every component, the user switches the active component (one click in the Components list) and exports each one. The file-level save operation (`.json`) is the only one that covers the full file (all components, the shared vocabulary, and the device diagram).
+PlantUML, PNG, and Markdown exports use whatever the active component is at the time. To export every component, the user switches the active component (one click in the navigator tree) and exports each one. The file-level save operation (`.json`) is the only one that covers the full file (all components, the shared vocabulary, and the device diagram).
 
 ---
 
@@ -348,20 +349,24 @@ PlantUML, PNG, and Markdown exports use whatever the active component is at the 
 Any change to the model or selection calls `refresh()`, which rebuilds the UI. Conceptually:
 
 ```
-refresh()
+refresh({diagramFirst})
   ├── document.body.classList toggle  — view-device / view-component
-  ├── buildComponentList()     — one row per component, chevron on active
-  ├── buildStateList()         — repopulate <ul> for States (+ START, H, *)
-  ├── buildCPList()            — repopulate <ul> for Choice-points
-  ├── buildInterfaceList()     — repopulate <ul> for Interfaces (device-wide)
-  ├── buildMessageList()       — show messages of currently selected iface(s)
-  ├── buildTransitionTable()   — one <tr> per (transition × message)
-  ├── buildActionPanel()       — show/hide the action textarea based on selection
-  ├── updateToolbar()          — compute enablement of every button
+  ├── rebuildPanels()
+  │     ├── pruneScopedSelections()   — drop function/message/parameter keys whose parent is no longer selected
+  │     ├── resolveInspectorTarget()  — which entity the inspector shows (§13.2)
+  │     ├── buildNavTree()            — the navigator tree (§13.1)
+  │     ├── buildInspector()          — head, description, child rows (§13.2)
+  │     ├── buildTransitionTable()    — one <tr> per (transition × message)
+  │     ├── buildActionPanel()        — show/hide the action textarea based on selection
+  │     ├── buildStepsPanel()         — move the Steps editor under the selected local function
+  │     ├── buildDescriptionPanel()   — bind the Description textarea to the inspected component/handler
+  │     ├── renderDeviceSpecPanel()   — sync the Device Specification textarea
+  │     ├── buildCrumbs()             — the view switch above the diagram
+  │     └── updateToolbar()           — compute enablement of the toolbar buttons
   └── (re-render if the visual fingerprint changed)
 ```
 
-`scheduleRender` uses a 150ms debounce so rapid list-click selection doesn't trigger a render per keystroke. A canvas re-render is the most expensive step of a refresh — two PlantUML renders — so to avoid needless ones, `refresh` computes a "visual fingerprint" (a string covering everything that affects what's painted: full model, the active view, the active component index, every selection set) and only calls `scheduleRender` when that fingerprint changed.
+`scheduleRender` uses a 150ms debounce so rapid row-click selection doesn't trigger a render per keystroke. A canvas re-render is the most expensive step of a refresh — two PlantUML renders — so to avoid needless ones, `refresh` computes a "visual fingerprint" (a string covering everything that affects what's painted: full model, the active view, the active component index, every selection set) and only calls `scheduleRender` when that fingerprint changed.
 
 ---
 
@@ -443,7 +448,7 @@ In the model, neither wildcard pair corresponds to a real message record — `Mo
 
 Both wildcards are recognised by renderers (PlantUML, transition table, spec output) via an explicit `m.name === "*"` check. The global wildcard adds the further check `m.interface === "*"`; the per-interface wildcard's interface field passes through normal interface-related logic (auto-link, wiring warning, alphabetical sort, etc.) since it's a real name.
 
-The Messages list shows the global wildcard as a special pseudo-row at the top — always visible regardless of interface selection — and a per-interface wildcard pseudo-row for each selected non-default interface, in alphabetical order. Selection keys are the literal strings `"*:*"` and `"Iface:*"`. Validation:
+The navigator tree shows the global wildcard as a special pseudo-row at the top of the Interfaces group — always visible regardless of interface selection — and a per-interface wildcard pseudo-row for each selected non-default interface, in alphabetical order. Selection keys are the literal strings `"*:*"` and `"Iface:*"`. Validation:
 
 - At most one global wildcard per source state, and at most one per-interface wildcard *per interface* per source state. Both enforced by `sourceAlreadyHandlesAnyOf`'s exact-match check on `(interface, name)` — duplicate sentinels are caught the same way as duplicate specific messages.
 - Cannot be sourced from a choice-point (CPs only emit Yes/No).
@@ -611,7 +616,7 @@ Independent of the pattern, two cross-cutting constraints are enforced:
 
 ### 8.2 Edit
 
-Editing has the same per-list / global split as Delete (§8.4). Each list has its own `✎` button that operates on items selected in that list only; pressing <kbd>Enter</kbd> triggers the global edit dispatcher (`actionEdit`) when the selection uniquely identifies a single editable thing.
+Editing has the same per-row / global split as Delete (§8.4). Every row in the navigator tree and the inspector has its own `✎` action that operates on that row only; pressing <kbd>Enter</kbd> triggers the global edit dispatcher (`actionEdit`) when the selection uniquely identifies a single editable thing.
 
 The global `canEdit()` predicate (used by the Enter shortcut) returns true when exactly one editable thing is selected:
 
@@ -623,7 +628,7 @@ The global `canEdit()` predicate (used by the Enter shortcut) returns true when 
 
 The last case is subtle: if a user selects individual message rows from two different transitions, or one row from a transition plus a state, Edit is disabled because the selection doesn't uniquely identify one transition to edit. Transition editing mutates connector type/length, which is a property of the whole arrow — not of individual messages.
 
-The earlier toolbar Edit button was removed for the same reason as the toolbar Delete (§8.4) — when the selection spans multiple lists, the action's scope was hidden behind invisible dispatch rules. The per-list `✎` buttons make scope explicit by tying the action to the list whose button you click. The Enter shortcut is preserved as the keyboard-driven multi-list path; the keyboard contract implicitly trusts the user to know what's selected.
+The earlier toolbar Edit button was removed for the same reason as the toolbar Delete (§8.4) — when the selection spans several kinds of thing, the action's scope was hidden behind invisible dispatch rules. The per-row `✎` actions make scope explicit by tying the action to the row whose button you click. The Enter shortcut is preserved as the keyboard-driven path; the keyboard contract implicitly trusts the user to know what's selected.
 
 ### 8.3 Redirect
 
@@ -648,11 +653,11 @@ Permitted as long as the selection does not include any immutable element (START
 - Deleting a component drops every connection and handler-call referencing it.
 - Deleting a handler drops every handler-connection and handler-call referencing it.
 
-The earlier toolbar Delete button was removed because it became confusing once selections could span multiple lists — a click on "Delete" wouldn't make it visually clear *which* list's selection was being acted on. The button was replaced with **per-list `−` buttons** in each list header, mirroring the existing `+` add buttons. Each list's button reads only its own Selection set, so the action's scope is never ambiguous: clicking the Components header's `−` deletes the component(s) selected in that list, ignoring whatever might be selected in States or Messages.
+The earlier toolbar Delete button was removed because it became confusing once selections could span several kinds of thing — a click on "Delete" wouldn't make it visually clear *which* selection was being acted on. It was first replaced with per-list `−` buttons in the list headers and, with the three-zone layout (§13), with **per-row actions**: every tree row and inspector row carries its own `✎` / `−`, and group and parent rows carry `+`. A row action never depends on what else happens to be selected.
 
-The keyboard shortcut <kbd>Delete</kbd> / <kbd>Backspace</kbd> remains and uses the global `canDelete()` predicate (extracted from what was previously inlined in `refresh()` for the toolbar button's disabled state). Keyboard shortcuts have an implicit "user knows what they have selected" contract — they don't need the same scope-advertising the visible button did. The shortcut routes through `actionDelete()`, which is the same multi-list dispatcher the toolbar button used to invoke.
+The keyboard shortcut <kbd>Delete</kbd> / <kbd>Backspace</kbd> remains and uses the global `canDelete()` predicate (extracted from what was previously inlined in `refresh()` for the toolbar button's disabled state). Keyboard shortcuts have an implicit "user knows what they have selected" contract — they don't need the same scope-advertising the visible button did. The shortcut routes through `actionDelete()`, which is the same multi-kind dispatcher the toolbar button used to invoke.
 
-Per-list editors / deleters: every list has its own `editSelected{Type}` and `deleteSelected{Type}` function that operates only on its corresponding Selection set. Six were added in this refactor (Components, Handlers, Interfaces, Messages, States, Choice-points); six already existed (Functions, function parameters, message parameters, State variables, Constants, Local functions). Per-list edit buttons (`✎`) enable on exactly-one-selection-of-the-right-type; per-list delete buttons (`−`) enable on at-least-one-selection, with default and pseudo entries excluded from the count. The disabled-state computation lives in `refresh()` alongside the existing button-state logic.
+Per-kind editors / deleters: every kind of entry has its own `editSelected{Type}` and `deleteSelected{Type}` function that operates only on its corresponding Selection set (Components, Handlers, Interfaces, Messages, States, Choice-points, Functions, function parameters, message parameters, State variables, Constants, Local functions). The row actions reuse them unchanged through two small adapters: `actOn(select, run)` clears the selection, selects exactly the row that was acted on, refreshes, and then calls the selection-based entry point; `actOnComponentChild(compIdx, kind, name, run)` does the same for a component-owned entry after making its component active. Because the action first selects its row, the dialog opens with the diagram and the inspector already showing what is being edited, and the per-kind functions needed no changes. The action lists themselves come from `componentActions`, `componentChildActions`, `handlerActions`, `functionActions`, `interfaceActions` and `messageActions`, each returning `{icon, label, role, run}` records (`role` is `add`, `edit`, `delete` or `open`) that the tree's hover buttons, its context menu, its keyboard shortcuts and the inspector's buttons all render from. Built-in entries simply return no edit/delete actions.
 
 ### 8.5 Save
 
@@ -660,7 +665,7 @@ A single, simple predicate: enabled only when the file has been saved at least o
 
 ### 8.6 Keyboard-driven editing
 
-Global shortcuts (Ctrl+N/O/S/Z/Y, Delete/Backspace) are wired in one document-level `keydown` handler that first checks `e.target.tagName` and bails on `INPUT`, `SELECT`, or `TEXTAREA` so typing in dialogs and the Action panel never triggers a shortcut.
+Global shortcuts (Ctrl+N/O/S/Z/Y, Delete/Backspace) are wired in one document-level `keydown` handler that first checks `e.target.tagName` and bails on `INPUT`, `SELECT`, or `TEXTAREA` so typing in dialogs and the Action panel never triggers a shortcut. Enter is also ignored when the target is a `BUTTON`, so activating a focused row action does not additionally open the global Edit dialog. The navigator tree has its own `keydown` handler for tree navigation and row actions (§13.1); it stops propagation for the keys it handles.
 
 **Arrow keys change transition direction.** When exactly one transition is fully selected and nothing else is selected, the four arrow keys change its `connector` to `Left`/`Right`/`Up`/`Down`. For `Up` and `Down`, repeatedly pressing the same key extends the arrow's `length` by one dash per press — a fast way to spread two arrows apart when PlantUML's auto-layout overlaps them, without opening the Edit dialog.
 
@@ -741,7 +746,7 @@ Because highlighting depends on interface and message selections, those selectio
 
 The Action panel is a free-text editor **beside** the transitions table (to its right, on the same row) that lets developers document what the component does when a specific transition fires. Actions are stored per transition message row — one per `(source, target, interface, name)` tuple — and are persisted only in the saved JSON; they are intentionally **not** written into the generated PlantUML so the diagram itself stays uncluttered.
 
-The panel and the transitions table share the bottom portion of the right column. They're wrapped in a horizontal flex container (`.trans-action-row`) with a draggable resize handle between them. Action has a fixed `300px` CSS default width; Transitions takes the remaining row width via `flex: 1`. Dragging the handle reallocates between them — the drag computes both widths so the sum stays equal to the row's available width minus the 12px handle footprint. The handle is independent of the resize handle in the lists-grid above (between the State variables/Constants column and the Local functions/Steps column); each resize affects only its own row. An earlier design coupled the two, with the Trans/Action boundary auto-tracking the lists-grid's lfns-column width to keep the columns visually aligned. In practice the alignment was cosmetic, not functional, and the cross-row coupling produced surprising effects when the user dragged either handle — so the rows were decoupled.
+The panel and the transitions table share the **dock** under the diagram (`#trans-action-row`, a child of `#canvas-column`), which is shown in component view only. They're laid out in a horizontal flex container with a draggable resize handle between them. Action has a fixed `300px` CSS default width; Transitions takes the remaining row width via `flex: 1`. Dragging the handle reallocates between them — the drag computes both widths so the sum stays equal to the row's available width minus the 12px handle footprint.
 
 ### 10.1 Storage
 
@@ -779,7 +784,7 @@ The transitions table has a narrow first column that is otherwise empty. A row w
 
 ### 10.4 Layout
 
-The panel has a fixed default height of 140 px and lives at the bottom of the right-panel flex column. A second resize handle (`#resize-handle-action`) sits between the transitions table and the Action panel, mirroring the existing lists/table handle. Dragging changes the Action panel's height; the transitions table consumes the remaining space via its existing `flex: 1 1 auto`. Double-click resets to 140 px.
+The Action panel fills the right-hand part of the dock for the dock's full height. `#resize-handle-action` between the transitions table and the panel changes their horizontal split; `#resize-handle-dock` above the dock changes the dock's height against the diagram (default 230 px, double-click to reset). A `ResizeObserver` on the dock row keeps a dragged Action width proportional when the row's width changes (window resize, or a drag of the navigator or inspector handle).
 
 ### 10.5 The Description panel (sibling pattern)
 
@@ -787,21 +792,21 @@ Components have a free-text `description` field that the user edits via a **Desc
 
 Three things make it distinct from the Action panel:
 
-- **Always visible.** Unlike the Action panel — which appears empty/placeholder unless exactly one transition row is selected — the Description panel always has a bound component because there is always an active component. There is no placeholder mode.
-- **Binding rule.** `resolveDescriptionTarget()` picks the component whose description the panel reflects. In component view, always the active component. In device view, the selected component if `Selection.components.size === 1`, otherwise the active component. The header carries an italic suffix showing the bound component's display label so the user always knows what they are documenting.
-- **Layout.** The panel sits *between* the device catalogue (top of the right panel) and the `.component-panel` (everything else). Default height 100 px. In device view, where `.component-panel` is hidden by CSS, the description panel grows to fill via `flex: 1 1 auto`; the resize handle below it is also hidden, since there is nothing below to resize against.
+- **No placeholder mode.** The panel is part of the inspector (§13.2) and is shown whenever the inspector's target is a component or a handler; for any other target (device, interface) it is hidden. Its header can be clicked to collapse the textarea (`.desc-panel.collapsed`) when the rows below need the room.
+- **Binding rule.** `resolveDescriptionTarget()` returns the inspector's target (`InspectorTarget`, §13.2) when that is a component or a handler: in component view the active component unless a handler or interface is being inspected, in device view the selected component or handler. The header carries an italic suffix showing the bound component's display label so the user always knows what they are documenting.
+- **Layout.** The panel is the first block in the inspector's scroll area, under the inspector head. The textarea grows with its content (`autosizeTextarea`); the inspector's scroll area scrolls as a whole.
 
-The Components list shows a small accent-coloured dot at the right of any row whose component has a non-empty description — same visual weight and convention as the action-dot in the transitions table, so users learn one pattern and recognise it everywhere.
+The navigator tree shows a small accent-coloured dot at the right of any component or handler row whose component has a non-empty description — same visual weight and convention as the action-dot in the transitions table, so users learn one pattern and recognise it everywhere.
 
 The component-rename cascade re-keys the textarea's `dataset.compName` on the next refresh — the input handler reads the bound name from the dataset rather than capturing it in a closure, so a rename mid-typing-session correctly continues writing to the renamed component (the rename is a model mutation, not a re-binding).
 
 ### 10.6 The Device Specification panel
 
-A third textarea-based panel — the **Device Specification panel** — lives below the canvas in a column flex wrapper (`#canvas-column`) that holds the canvas, a horizontal resize handle, and the panel. The panel is *always visible in both views*: it documents the device as a whole, independent of which component or diagram is on screen, so it earns a persistent slot rather than floating in the view-scoped right column.
+A third textarea-based panel — the **Device Specification panel** (`#devspec-panel`) — lives in the inspector and is shown when the inspector's target is the device itself: the device row of the tree is clicked, or nothing is selected in device view (clicking the diagram background clears the selection). It then takes the inspector's full height. It documents the device as a whole, so it is what the inspector falls back to when nothing more specific is being looked at.
 
 The binding is the simplest of the three panels: one `Model.deviceSpecification` string, no selection logic, no placeholder mode, no has-description dot. `initDeviceSpecPanel()` wires the textarea's `input` handler to live-save into `Model.deviceSpecification` with a per-session history coalescer (`sysSpecEditSession.pushed` tracks whether the first keystroke of the current session has already pushed history); `blur` resets the session. `renderDeviceSpecPanel()` — called from every `refresh()` — syncs the textarea's `.value` from the model, guarded against re-writing the same value to avoid disrupting cursor position when a refresh happens mid-type.
 
-The panel is a sibling of `#canvas-panel` under `#canvas-column`, with a draggable `#resize-handle-sysspec` between them. The handle's drag math is inverted from a "pull handle down" gesture because the handle is at the *top* of the panel — dragging up grows the panel (by subtracting `e.clientY - startY` from `startH`); min/max clamps leave a ~200 px floor for the canvas. The existing horizontal main-split slider (`#resize-handle-main`) now operates on `#canvas-column` rather than on `#canvas-panel` directly, so resizing the split changes the width of the whole column (canvas + spec panel together).
+The textarea element is persistent: it is created once in the static HTML inside `#insp-scroll` and only shown or hidden by `buildInspector()`, never rebuilt, so the live backtick overlay (§10.8), the cursor position and the typing session survive every refresh. The same holds for the Description textarea and the Steps textarea.
 
 Persisted via `buildSerializedModel()` only when non-empty; loaded with a string-type fallback defaulting to `""`. Round-trips through `snapshot()`/`restore()` like every other field on `Model`, so undo/redo over a typing session behaves exactly like undo/redo on Description or Action text.
 
@@ -816,20 +821,11 @@ This split emerged from UX feedback: a single combined field had to pull double 
 - **In the Steps panel:** a dedicated textarea for the body, no summary text competing for the same space.
 - **In the spec export:** three distinct columns — Name | Description | Steps — with only the Steps column preserving newlines.
 
-**Layout.** The panel sits *inside* a new per-column wrapper `.lfns-column` in the top lists row — same pattern used for `.msgs-column` and `.fns-column`, which both split a list-box stacked above a `.params-panel`. The Local functions column is structurally:
+**Layout.** The panel (`#steps-panel`) is a single persistent element that `buildStepsPanel()` *moves*: when exactly one local function is selected and its row is rendered in the component inspector, the panel is appended inside that row's expansion area (`.insp-expand`), so the Steps editor appears in place under the function it belongs to. Otherwise it is parked in the hidden `#insp-stash` container. Moving one element instead of creating a textarea per row keeps the overlay wiring, the focus and the typing session intact across refreshes. The textarea is sized to its content by `autosizeTextarea`.
 
-```
-.lfns-column
-  └ .list-box            (Local functions list, flex: 1 1 auto)
-  └ #resize-handle-steps (draggable divider; horizontal-drag)
-  └ .steps-panel         (flex: 0 0 140px, user-resizable)
-```
+**Binding and visibility.** Parallel to Action panel semantics: visible only when exactly one local function is selected. Zero or multiple selections → the panel is parked in `#insp-stash` and takes no space.
 
-When no local function is bound, the panel and its top resize handle carry the `.hidden` class (`display: none`); the list-box then reclaims the column via its own `flex: 1`, giving the Local functions list the full column height as if no panel existed.
-
-**Binding and visibility.** Parallel to Action panel semantics: visible only when exactly one local function is selected. Zero or multiple selections → placeholder shown on the panel header's sibling element, textarea hidden. The `.hidden` class on the outer panel handles the "nothing bound" case by removing the panel from the layout entirely, so the column doesn't show an empty-but-present placeholder block; the Parameters panels use the same idiom.
-
-**Live save + session coalescing.** `stepsEditSession = { key, pushed }` mirrors `actionEditSession`. First keystroke in a session pushes history; subsequent keystrokes mutate `lf.steps` directly; blur ends the session. `scheduleDraftSave()` + `Model.dirty = true` + `updateToolbar()` run on each mutation for autosave + Save-button state. No list rebuild (the list row shows `description`, not `steps`) and no diagram re-render (local function content, like actions, never reaches PlantUML).
+**Live save + session coalescing.** `stepsEditSession = { key, pushed }` mirrors `actionEditSession`. First keystroke in a session pushes history; subsequent keystrokes mutate `lf.steps` directly; blur ends the session. `scheduleDraftSave()` + `Model.dirty = true` + `updateToolbar()` run on each mutation for autosave + Save-button state. No tree or inspector rebuild (the rows show `description`, not `steps`) and no diagram re-render (local function content, like actions, never reaches PlantUML).
 
 **No parameter list.** Local functions take no parameters by design (they close over state variables), so unlike the Messages and Functions columns there's no Parameters sub-panel. The column's second element is directly the Steps editor.
 
@@ -910,7 +906,7 @@ Export as `.puml` writes the clean (unselected) PlantUML source of whatever is c
 
 Export as `.png` re-renders the clean source (`renderPlantUMLPNG`, §6.5) and downloads the image; export as `.svg` does the same with `renderPlantUMLSVG`. All exports run with `withSelection: false` so the user's on-screen red highlighting is never baked into the output.
 
-The exporter dispatches on `Model.activeView`: in component view it calls `generatePlantUML` (the state-machine generator, scoped to the active component); in device view it calls `generateComponentDiagramPlantUML` (the device-level generator, covering the whole component/handler/interface topology). Default filename is derived from the active component's name or — in device view — the device's display name. To export every component of a multi-component file, switch the active component (one click in the Components list) and export each one; to export the device diagram, switch to device view and export.
+The exporter dispatches on `Model.activeView`: in component view it calls `generatePlantUML` (the state-machine generator, scoped to the active component); in device view it calls `generateComponentDiagramPlantUML` (the device-level generator, covering the whole component/handler/interface topology). Default filename is derived from the active component's name or — in device view — the device's display name. To export every component of a multi-component file, switch the active component (one click in the navigator tree) and export each one; to export the device diagram, switch to device view and export.
 
 ### 12.3 Export — Transitions as Markdown
 
@@ -930,80 +926,110 @@ Unlike the .puml and .png exports which operate on the currently-visible canvas,
 
 ## 13. UI layout and styling
 
-The layout is a standard CSS flex/grid arrangement; no layout framework is used. Structure:
+The layout is a standard CSS flex arrangement; no layout framework is used. The main window has **three zones**: a navigator tree, the diagram, and an inspector.
 
 ```
-┌──────────────────────────────────────────────────────────────────────┐
-│ Menu bar (dark chrome)                                               │
-├──────────────────────────────────────────────────────────────────────┤
-│ Toolbar (dark chrome)                                                │
-├────────────────────────────────┬─────────────────────────────────────┤
-│ ┌──────────┐    ┌─────────────┐│ ┌── Device catalogue (5 cols) ─────┐│
-│ │ ◇ Device │    │ Component ▸ ││ │Comps+│Hdlrs+│Fns+│Ifaces+│ Msgs+ ││
-│ └──────────┘    └─────────────┘│ │▸CompA│Rad   │    │ RTx   │       ││
-│   (device-view only ─ top-right│ │ CompB│      │    │Storage│       ││
-│    when a component selected)  │ │      │      ├────┤       ├───────┤│
-│                                │ │      │      │Prms│       │ Prms  ││
-│                                │ │      │      │+   │       │   +   ││
-│                                │ └──────────────────────────────────┘│
-│                                │ ──── resize handle ────             │
-│ Canvas panel                   │ ┌── Description (active component)─┐│
-│ (rendered PlantUML diagram of  │ │ [ free-text textarea ]           ││
-│  the active component, or      │ └──────────────────────────────────┘│
-│  the device diagram)           │ ──── resize handle ────             │
-│                                │ ┌── Component panel (active) ────────────────┐ │
-│  ──── resize handle ────       │ │ States │ Choice-pts │ Vars   │ │ LocalFns │ │
-│ ┌── Device specification ────┐ │ │        │            │ Consts │↕│ Steps    │ │
-│ │ [ free-text textarea ]    │ │ │        │            │  ↕     │ │   ↕      │ │
-│ │                           │ │ ├──────────────────────────────────────────┬─┤ │
-│ │                           │ │ │  Transitions table                       │A│ │
-│ └───────────────────────────┘ │ │  • │ Src │ Tgt │ Iface │ Msg            │c│ │
-│                                │ │                                          │t│ │
-│                                │ └──────────────────────────────────────────┴─┘ │
-└────────────────────────────────┴─────────────────────────────────────┘
-            ↑                                   ↑
-            canvas-column                       right-panel
-     (canvas + Device spec, stacked)     (catalogue, description, component stack)
-     ← horizontal drag slider between the two columns →
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Menu bar (dark chrome)                                        bridge: off    │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Toolbar (dark chrome): Save Undo Redo Copy Paste │ Add Transition / Add Conn.│
+├───────────────┬──────────────────────────────────────┬───────────────────────┤
+│ [ search… ]   │ ◇ Device › UI Controller ▸        ⎙  │ HANDLER               │
+│ ◇ Device name │ ┌──────────────────────────────────┐ │ Wireless Transceiver  │
+│ ▾ COMPONENTS  │ │                                  │ │        ✎ Edit − Delete│
+│   ▾ CompA ▸   │ │  Diagram                         │ │ ─ DESCRIPTION ─────── │
+│     ▸ States  │ │  (device diagram, or the active  │ │ [ free-text ]         │
+│     ▸ Choice… │ │   component's state machine)     │ │ ─ FUNCTIONS ───── + ─ │
+│   ▸ CompB     │ │                                  │ │ connect()             │
+│ ▾ HANDLERS    │ │                                  │ │   Opens the link.     │
+│   ▾ Radio     │ └──────────────────────────────────┘ │ rejectServer(id: uint)│
+│       connect │ ──── resize handle (dock) ────       │   Refuses a server.   │
+│   TimerHandler│ ┌── dock: component view only ─────┐ │   ┌ parameters ─────┐ │
+│ ▾ INTERFACES  │ │ Transitions table       │ Action │ │   │ id : uint  ✎ −  │ │
+│   ∗           │ │ • │Src│Tgt│Iface│Msg    │ [text] │ │   │ + Add parameter │ │
+│   ▸ RTx       │ └──────────────────────────────────┘ │   └─────────────────┘ │
+└───────────────┴──────────────────────────────────────┴───────────────────────┘
+   #nav-panel            #canvas-column                       #inspector
+   280 px default        takes the remaining width            430 px default
+        ← #resize-handle-nav                 #resize-handle-main →
 ```
 
-The canvas panel hosts the rendered diagram plus a small amount of floating chrome — the `◇ Device` button at its top-left (always visible, switches views), the `Component ▸` button at its top-right (visible in device view, enters the selected component), and occasionally a restored-draft banner along the top. Both buttons are absolutely positioned so they persist across the image-replacement cycle that happens on every render. Below the canvas and always visible in both views sits the **Device Specification panel** — a free-text textarea bound to `Model.deviceSpecification`, separated from the canvas by a vertical-drag resize handle.
+`.main` is a horizontal flex row: `#nav-panel`, `#resize-handle-nav`, `#canvas-column` (`flex: 1`), `#resize-handle-main`, `#inspector`. `#canvas-column` is a vertical flex column: `#canvas-panel` (the crumb bar, the print button and `#canvas-content`), `#resize-handle-dock`, and the dock `#trans-action-row`. In device view the dock and its handle are hidden, so the diagram has the column's full height.
 
-The right panel is vertically subdivided into three regions:
+The layout replaced an earlier two-column one in which the right-hand column stacked a five-list "device catalogue" (Components, Handlers, Functions, Interfaces, Messages), two Parameters panels, a Description panel, four per-component lists and the transitions table, with the Device Specification under the diagram. That arrangement gave every list a narrow column, so names and one-line descriptions were routinely cut off, and it spent the same screen area on every list whether or not it was relevant to what the user was doing. The three-zone layout shows *names* in a tree that is always there and puts the *detail* of one thing at a time in a wide inspector, where signatures and descriptions are shown in full. The cost is that a handler's functions and an interface's messages are no longer on screen side by side.
 
-- **Device catalogue** at the top holds the file's shared vocabulary as five side-by-side lists: Components, Handlers, Functions, Interfaces, Messages. Each list's header has a `+` button to add an entry. A small chevron `▸` on the active row of the Components list shows which component's state machine is currently displayed below. The Functions column is filtered by the single selected Handler (empty otherwise); the Messages column is filtered by the selected Interfaces. Each of those two columns additionally nests a Parameters panel below its list, visible when exactly one function (respectively message) is selected.
-- **Description panel** sits beneath the catalogue and is always visible. It binds to the active component in component view, or to the selected component in device view (falling back to active when no component or many are selected). Live-saves to `Component.description` per keystroke; never reaches PlantUML.
-- **Component panel** at the bottom shows the active component's States, Choice-points, State variables/Constants (stacked in one column), and Local functions/Steps (also stacked, in their own column) — four lists across plus the Steps editor under Local functions — and below them a horizontal row pairing the Transitions table with the Action panel. Hidden in device view, where the description panel grows to fill the available space.
+### 13.1 The navigator tree
 
-There are user-draggable resize handles in several places in this stack:
+`buildNavModel()` turns the model into a nested list of node records; `buildNavTree()` flattens the expanded part into `role="treeitem"` rows inside `#nav-tree` (`role="tree"`). The structure is:
 
-- Between the device catalogue and the description panel (vertical drag).
-- Between the description panel and the component panel (vertical drag).
-- Between the lists-grid and the Transitions+Action row (vertical drag).
-- Inside the lists-grid: between the State variables list and the Constants list (vertical drag, splits the column's height).
-- Inside the lists-grid: between the Local functions list and the Steps editor (vertical drag, splits the column's height).
-- Inside the lists-grid: between the State variables/Constants column and the Local functions/Steps column (horizontal drag, gives the Steps area more width when authoring long function bodies).
-- Inside the trans-action-row: between Transitions (left) and Action (right) (horizontal drag).
-- Outside the right panel, between canvas-column and right-panel (horizontal drag, the main left/right split).
+- the **device** row (click: switch to device view / clear the selection, so the inspector shows the Device Specification);
+- **Components** → each component → sub-groups *States* (with START, H and ANY), *Choice-points*, *State variables*, *Constants*, *Local functions* → their entries;
+- **Handlers** → each handler → its functions;
+- **Interfaces** → the global wildcard pseudo-row, then each interface → its messages (with the `Iface:∗` pseudo-row for non-default interfaces).
 
-The two horizontal handles inside the right panel are independent: dragging one doesn't move the other. By default, however, the Local functions/Steps column starts at the same width as the Action panel below — so on first load the column boundary aligns vertically with the Trans/Action boundary, even though subsequent drags decouple them. The default width is read from the Action panel's actual rendered width (`getBoundingClientRect`) on first paint, so the alignment is exact regardless of CSS rounding or scrollbar geometry.
+Rows show names only (display names where they exist); the description is the row's tooltip. The styling conventions of the old lists carry over as CSS classes on the rows: `.default-item` (muted italic) for built-ins and pseudo-rows, `.unwired` / `.unwired-warning` for the device-diagram cross-check (§14.7), the description dot on components and handlers, the chevron on the active component, and a usage marker on states and choice-points that are on the canvas.
 
-**Responsive behaviour.** Both horizontal-drag handles have ResizeObserver companions that keep their panels proportionally responsive when an outer container resizes (e.g. the user drags the canvas/right-panel divider, or the window resizes). The pattern is the same in both observers:
-1. Skip the first observation (the initial measurement) — set a baseline and continue.
-2. On each subsequent change, if the panel has an inline width set, scale it proportionally from the previous container width to the new one. Bounded by min/max constraints (lfns: `[120, gridWidth - 332]`; Action: `[160, available - 320]`).
-3. If the panel doesn't have an inline width yet (CSS default state, or just-reset via dblclick), snapshot the current rendered widths to inline first — this captures the "current" layout as the baseline for proportional scaling. Doing the snapshot makes the panels responsive even from the default state, not only after the user has dragged.
+**State.** `NavState` holds what is not model and not selection: `expanded` (a set of node ids), `filter` (the search text), `focusId` (the roving-tabindex row), `lastSelected` and `lastActive` (to detect what became selected or active since the last build). It is never saved and never part of an undo snapshot.
 
-The lfns-column observer additionally re-applies its initial sizing when re-entering component view from device view (where the lists-grid is `display: none` and the column would otherwise have zero width).
+**Reveal.** On each build, anything that is selected now and was not at the previous build gets its ancestors expanded, and the row is scrolled into view; this is what keeps the tree in step when the user clicks something on the diagram or in the inspector. The active component's node is expanded when it becomes active.
 
-Each vertical handle double-clicks to reset to its default. The horizontal Trans/Action handle's double-click clears its inline widths and lets CSS defaults take over (Action: 300px, Transitions: `flex: 1`); the lfns-column handle's double-click clears its inline width and re-applies the initial Action-aligned sizing.
+**Search.** A non-empty filter keeps the rows whose label contains the text (case-insensitive) plus their ancestors, and shows them all expanded regardless of `NavState.expanded`.
+
+**Selection.** A row click goes through the same `selectClick(e, context, toggle, isSelected)` rules as a canvas click (§8), with the context of the row's kind — so a click on a row of the same kind replaces, a click on a different kind adds, Ctrl-click toggles, and a click on a selected row deselects. The tree introduces no selection state of its own; it reads and writes the `Selection` sets. Click handlers (`clickComponent`, `clickHandler`, `clickFunction`, `clickInterface`, `clickMessage`, `clickComponentChild`, …) select the parent chain a child needs (a function's handler, a message's interface) and call `refresh({diagramFirst: true})`, preserving the rule that the diagram updates before the panels.
+
+**Row actions.** Each row gets the action list for its kind (§8.4). They are rendered as small buttons in an absolutely positioned overlay at the right edge of the row, visible on hover and whenever focus is inside the row, so they never take width from the label. Right-click, the menu key or Shift+F10 opens the same list as a menu (`showNavMenu`), which takes focus, handles the arrow keys and Escape, and returns focus to the row when it closes. An *add* action expands the node it adds to, so the new entry is visible.
+
+**Keyboard.** `onNavKeyDown` implements the WAI-ARIA tree pattern with a roving tabindex: Up/Down move, Right expands or moves to the first child, Left collapses or moves to the parent, Home/End jump, Enter/Space select (the same as a click), F2 runs the row's *edit* action, Delete its *delete* action, Insert or `+` its *add* action.
+
+### 13.2 The inspector
+
+The inspector shows one entity at a time. `resolveInspectorTarget()` decides which, returning `{kind: "device" | "component" | "handler" | "interface", name, entity}`:
+
+1. If the most recent deliberate click named an entity (`InspectorHint`, set by `noteInspect(kind, name)` from the tree, the canvas click resolver and the transition table) and that entity is still selected (for a component in component view: still the active one), it wins. This is what makes the inspector follow the *last* thing clicked when a handler and an interface are both selected, for example while preparing an Add Connection.
+2. Otherwise: the single selected handler, else the single selected interface, else (device view) the single selected component, else (component view) the active component.
+3. Otherwise the device.
+
+`buildInspector()` then fills `#insp-head` (kind label, name, identifier when it differs from the display name, and the entity's actions as buttons — a component in device view also gets *Open ▸*) and shows the right blocks in `#insp-scroll`:
+
+| Target | Blocks |
+|---|---|
+| device | the Device Specification panel (§10.6), full height |
+| component | Description panel (§10.5), then sections *States*, *Choice-points*, *State variables*, *Constants*, *Local functions* |
+| handler | Description panel, then section *Functions* |
+| interface | the interface's one-line description rendered read-only with its backtick references (edited through the Edit dialog, as before), then section *Messages* |
+
+The three free-text panels are persistent elements that are shown and hidden; everything under them (`#insp-body`) is rebuilt on each refresh from small builders: `inspSection` (header with count and `+`), `inspRow` (one child), `inspSignature`, `inspDescription`, `inspButtons` and `inspParams`.
+
+**Child rows.** Each child is a full-width row: a first line with the name — for functions and messages the *signature*, `name(param: type, …)`, built from the parameters in model order — and a second line with the description, wrapped and never truncated, with backtick references rendered as elsewhere. Clicking a row selects it through the same click handlers the tree uses, so tree, diagram and inspector stay in step by construction.
+
+**In-place expansion.** A selected row can grow an expansion area under itself: a single selected function or message lists its parameters there (name, type, description; each with `✎` / `−`, plus `+ Add parameter`), which replaces the two separate Parameters panels of the old layout; a single selected local function hosts the Steps panel there (§10.7). Parameter rows are themselves selectable (`Selection.functionParameters` / `Selection.messageParameters`), so Enter and Delete keep working on them.
+
+**Scoped selections.** Function, message and parameter keys only make sense while their parent is selected. `pruneScopedSelections()` runs at the start of every `rebuildPanels()` and drops keys whose parent handler, interface, function or message is no longer selected, replacing the scattered cascades the list builders used to do.
+
+### 13.3 The diagram zone
+
+A static bar above the diagram (`.canvas-crumbs`, built by `buildCrumbs()`) holds the view switch: the `◇ Device` button (`#btn-device`, accent-filled in device view), then — in component view — the active component's display name, or — in device view with one component selected — that component's name and the enter button (`#btn-enter-component`). The print button stays in the canvas corner. The bar is a sibling of `#canvas-content`, the wrapper `renderDiagram` rebuilds on every render, so it persists across renders; being a bar rather than floating chrome, it never covers the top of the diagram. A click on `#canvas-content` outside the image clears the selection, the same as a click on the image's background.
+
+### 13.4 Resize handles
+
+- `#resize-handle-nav` — navigator width (default 280 px).
+- `#resize-handle-main` — inspector width (default 430 px).
+- `#resize-handle-dock` — height of the transitions dock (default 230 px).
+- `#resize-handle-action` — split between the transitions table and the Action panel inside the dock.
+
+The first three are wired by one helper, `wireZoneHandle(handleId, axis, onStart, onDrag, onReset)`; each clamps so the diagram keeps a minimum size, and double-click resets to the CSS default by clearing the inline size. The Trans/Action handle keeps its own code with a `ResizeObserver` companion that scales a dragged Action width proportionally when the dock's width changes.
+
+### 13.5 Styling
 
 Design decisions worth noting:
 
 - **Dark chrome, light workspace.** The menu bar and toolbar sit on a deep slate background (`--chrome: #1e2230`), contrasting with the white workspace beneath. This pattern (used by Linear, Figma, VS Code) anchors the canvas visually.
 - **One accent colour.** The Computerguided Systems indigo (`#2b2a8f`) from the logo is the only accent, used for primary buttons, hover states, selection highlights, the active component chevron, the Device button's "view active" fill, and the logo in the About dialog.
-- **Section headers with subtle fills.** The right-panel list headers and the transition-table header use small-caps uppercase labels on a light grey fill — restrained, but enough to read as "sections". The `+` buttons sit in those same headers, flush right, visually integrated.
+- **Section headers with subtle fills.** The tree's group rows, the inspector's section headers and the transition-table header use small-caps uppercase labels — restrained, but enough to read as "sections". The `+` buttons sit in those same headers, flush right.
 - **Active component is one chevron, not selection.** The active row uses a chevron marker rather than the selection-style background fill, so "active" and "selected" can coexist visually without conflict in device view (where a component can be selected for the Add Connection workflow without being the active state-machine subject).
+- **Inspected is not selected.** The tree marks the row the inspector is showing (`.inspected`) separately from selection, because the device row and the active component can be inspected without being in any `Selection` set.
 - **Inter font.** Loaded from Google Fonts. All typography uses Inter in various weights, which reads cleaner than the default device fonts at small sizes.
+- **No translation.** Tree labels, inspector names and signatures, the crumb and the transitions table carry `translate="no"` so browser page translation does not rewrite model identifiers.
 
 The CSS uses custom properties extensively (`--bg`, `--surface`, `--accent`, etc.), which makes future re-theming straightforward.
 
@@ -1055,40 +1081,38 @@ Orphan interfaces (declared in the catalogue but not wired to anything) are omit
 
 **Multiplicity invariant.** A non-default interface can have AT MOST ONE multiplied component connected to it. The rule is enforced by `findMultipliedComponentConflict(ifaceName, candidateComp)` and checked in two places: (1) `actionAddConnection` rejects a `comp-iface` connection when the candidate component is multiplied and the target interface is already wired to another multiplied component; (2) `openComponentDialog`'s OK handler rejects setting a non-empty `multiplication` when any of the component's existing interfaces is already wired to another multiplied component. Plain-vs-multiplied is allowed; only multiplied-vs-multiplied is forbidden. The generator carries a defensive "first multiplied component wins" fallback so that a hand-edited file violating the rule still renders something rather than crashing.
 
-### 14.4 Components list and the floating Device button
+### 14.4 Components in the tree and the Device button
 
-The Components list lives in the top-right device catalogue alongside the Interfaces and Messages lists. `buildComponentList()` emits one row per component; a small chevron `▸` marker on the row whose `idx === Model.activeComponentIndex` and `Model.activeView === "component"` shows which component is "showing its body" on the canvas. The marker space is reserved on every row (zero opacity for non-active rows) so the list doesn't reflow as the active component changes.
+Components are the first group of the navigator tree (§13.1). A small chevron `▸` marker on the row whose `idx === Model.activeComponentIndex` while `Model.activeView === "component"` shows which component is "showing its body" on the canvas.
 
-A floating `◇ Device` button (`#btn-device`) lives at the top-left of the diagram canvas. It is absolutely positioned over `#canvas-panel` with `z-index: 20`, sitting above the rendered diagram. Clicking it calls `switchToDevice()`, which flips `Model.activeView` to `"device"`, clears the selection, and refreshes. CSS gives the button an accent fill while `body.view-device` is set, so its state is unambiguously visible (`background: var(--accent); color: white;`).
+The `◇ Device` button (`#btn-device`) sits at the left of the bar above the diagram (§13.3). Clicking it calls `switchToDevice()`, which flips `Model.activeView` to `"device"`, clears the selection, and refreshes. CSS gives the button an accent fill while `body.view-device` is set, so its state is unambiguously visible. The device row at the top of the tree does the same.
 
-The button isn't part of `#canvas-content` — that's the inner wrapper `renderDiagram` rebuilds on every render. The button needs to persist across renders without being torn out, so it's a sibling of `#canvas-content` inside `#canvas-panel`. The same arrangement holds the `restored-banner` (autosave restoration prompt) and would hold any future canvas-floating chrome.
+Why above the canvas, not in a side panel: controlling-what-is-shown belongs spatially close to the thing being controlled.
 
-Why the canvas, not the right panel: controlling-what-is-shown belongs spatially close to the thing being controlled. The button replaced an earlier pill in the Components list header that competed with the `Components` label and the `+` button for narrow header space. Moving it to the canvas freed the header for symmetric `[label] [+]` styling matching Interfaces and Messages, and put the toggle where the user's attention already is when they decide to switch views.
-
-The component-row click handler dispatches on the active view: in component view it calls `switchToComponent(idx)` (flips view back to `"component"` and sets `activeComponentIndex`); in device view it adds/removes the component from `Selection.components`, the same semantic as clicking the component box on the device canvas — this lets users build connections without having to locate the canvas box.
+The component-row click handler (`clickComponent`) dispatches on the active view: in component view it calls `switchToComponent(idx)` (or, for the already active component, clears the selection so the inspector shows the component); in device view it adds/removes the component from `Selection.components`, the same semantic as clicking the component box on the device canvas — this lets users build connections without having to locate the canvas box. Clicking a child row of a component (a state, a constant, …) from either view makes that component active and switches to component view first.
 
 The `activeView` and `activeComponentIndex` are both included in the visual fingerprint used by `refresh()` to decide when to re-render, so view and component changes correctly trigger a new render.
 
-This layout was a refactor from an earlier tab-bar UI. Tabs broke down at scale: more than ~5–8 components forced horizontal scroll or label truncation. A vertical list scrolls cleanly to any size, sits naturally next to the other device-wide lists, and integrates the Edit/Delete toolbar workflow that already exists for every other entity kind. The Device button replaced what was previously a pinned `◇ Device` tab, then briefly lived in the Components list header before moving to the canvas.
+History: components were first presented as a tab bar, which broke down beyond ~5–8 components; then as a vertical list in a five-list catalogue; and now as a group in the tree. The Device button was a pinned tab, then a pill in the Components list header, then a floating button on the canvas, and is now the first element of the bar above the diagram.
 
 ### 14.5 View-scoped UI
 
 `refresh()` sets either `body.view-device` or `body.view-component` on the document body. CSS rules keyed off these classes:
 
-- Hide `.component-panel` (States, Choice-points, Transitions table, Action panel) in device view. These concepts don't apply to the component diagram.
+- Hide the transitions dock (`#trans-action-row`: Transitions table and Action panel) and its resize handle in device view. These concepts don't apply to the device diagram. The navigator and the inspector are the same in both views.
 - Hide the state-machine toolbar buttons (Add Transition, Redirect) in device view and the component-diagram button (Add Connection) in component view.
 
-`updateToolbar()` additionally disables Add State and Add Choice-point in device view, belt-and-braces in case a button gets clicked via keyboard focus. Add Interface / Add Message remain live in both views, because interfaces and messages are device-wide vocabulary.
+All add actions are available from the tree in both views. Adding something to a component from device view (a state, a constant, …) first makes that component active and switches to component view; adding interfaces, messages, handlers and functions does not change the view, because they are device-wide vocabulary.
 
 The canvas click handler uses the view to pick the selection context: `"canvas"` (clears states, choice-points, transitions, START/H/ANY) or `"sysCanvas"` (clears components, interfaces, connections, messages). Both contexts feed the same `selectClick()` rules — the context is only used for the plain-click-replaces-in-same-panel behaviour.
 
 ### 14.6 Entering a component
 
-Entering a component's state machine from the device diagram goes through a floating `Component ▸` button at the top-right of the canvas. The button mirrors the `◇ Device` button's position (top-left) and visual weight — spatial symmetry that reads as "navigate up / navigate down" through the hierarchy. Only visible in device view (hidden via `body.view-component .canvas-enter-btn { display: none; }`). Enabled iff `canEnterComponent()` returns true: exactly one Component selected, no handlers/interfaces/messages/connections/handlerConnections/handlerCalls co-selected. On click, `enterSelectedComponent()` resolves the single selected name to a component index and calls `switchToComponent(idx)`.
+Entering a component's state machine from the device diagram goes through the `▸` button (`#btn-enter-component`) that follows the selected component's name in the bar above the diagram, and through the equivalent *Open ▸* button in the inspector head. Only visible in device view. Enabled iff `canEnterComponent()` returns true: exactly one Component selected and nothing else. Clicking calls `switchToComponent(idx)`.
 
 The button replaced an earlier double-click-to-enter gesture on the canvas and on Components-list rows. That gesture was undiscoverable — nothing in the UI advertised that the boxes or rows were double-clickable, and single-click was already load-bearing (it mutated selection). The button makes the action visible: a user who selects a component sees the button light up and immediately understands what it does.
 
-Unlike the Device button, the Component button is never accent-filled. The Device button is a toggle that doubles as a state indicator ("you are in device view"); the Component button is a pure action ("take me into this component"). Symmetric position, asymmetric semantics.
+Unlike the Device button, the enter button is never accent-filled. The Device button is a toggle that doubles as a state indicator ("you are in device view"); the enter button is a pure action ("take me into this component").
 
 Also removed when the button was added: the script-level double-click detector (`lastCanvasClick` state plus `DBLCLICK_WINDOW_MS` / `DBLCLICK_SLOP_PX` constants) that worked around the browser's native `dblclick` being unreliable on Stadiæ's canvas. That detector's complexity is no longer justified — canvas clicks are pure single-click-to-select now.
 
@@ -1096,8 +1120,8 @@ Also removed when the button was added: the script-level double-click detector (
 
 Because a component's state machine uses interfaces for its transition messages, the device diagram's wiring should agree with what the state machines actually use. Stadiæ surfaces the mismatch advisory-only:
 
-- **Interfaces list, in component view.** Non-default interfaces are dimmed when not wired to the active component (`.unwired` class) — a hint that they are out of scope. When an unwired interface is actually used by one of the active component's transitions, the entry switches to a warning style (`.unwired-warning` class) with a circular amber `!` badge. Tooltip text explains the inconsistency.
-- **Handlers list, in component view.** Handlers are dimmed (`.unwired` class) when not linked to the active component. "Linked" means either a direct `Model.handlerCalls` entry exists from the component to the handler (the dashed-arrow call dependency), or the handler shares an interface with the component via `Model.handlerConnections` + `Model.connections`. The check is implemented by `isHandlerLinkedToComponent(handlerName, componentName)`. Unlike interfaces, handlers don't have a "used but unlinked" warning state — handler usage in actions is indirect (through references in prose, through shared interfaces) and there's no clean, automatic way to distinguish a missing dependency from prose that simply mentions a handler in passing.
+- **Interface rows of the tree, in component view.** Non-default interfaces are dimmed when not wired to the active component (`.unwired` class) — a hint that they are out of scope. When an unwired interface is actually used by one of the active component's transitions, the entry switches to a warning style (`.unwired-warning` class) with a circular amber `!` badge. Tooltip text explains the inconsistency.
+- **Handler rows of the tree, in component view.** Handlers are dimmed (`.unwired` class) when not linked to the active component. "Linked" means either a direct `Model.handlerCalls` entry exists from the component to the handler (the dashed-arrow call dependency), or the handler shares an interface with the component via `Model.handlerConnections` + `Model.connections`. The check is implemented by `isHandlerLinkedToComponent(handlerName, componentName)`. Unlike interfaces, handlers don't have a "used but unlinked" warning state — handler usage in actions is indirect (through references in prose, through shared interfaces) and there's no clean, automatic way to distinguish a missing dependency from prose that simply mentions a handler in passing.
 - **Transitions table, in component view.** Rows whose interface is non-default and not wired to the active component render with an extra `!` marker in the first indicator column (via a `::after` pseudo-element on the existing `.action-dot` cell). Both the action-dot and the warning `!` can coexist for rows that have an action AND use an unwired interface; the column was widened from 18px to 28px to accommodate.
 
 The warnings are *advisory*, not prescriptive — users can continue to work and save regardless. The design alternative ("dim unwired interfaces, allow use with a warning badge") was chosen explicitly during the Phase A design conversation; the stronger alternative ("block unwired usage") was rejected as too rigid for the "sketch, then formalise" workflow this tool supports.
@@ -1127,17 +1151,17 @@ The data model is three arrays plus a nested structure:
 
 **Cascades.** Renaming or deleting a Handler rewrites `handlerConnections` and `handlerCalls` via `onHandlerRenamed` / `onHandlerDeleted`. Renaming or deleting a Component extends to `handlerCalls`. Renaming or deleting an Interface extends to `handlerConnections`. Rename paths also re-key the corresponding Selection sets (`Selection.handlers`, `Selection.handlerConnections`, `Selection.handlerCalls`) in place, matching the pattern used for Component and State renames. Function renames re-key `Selection.functions` and `Selection.functionParameters` in place for the same reason.
 
-**Mask kinds.** `handler`, `hconn`, `hcall`. Wired through `toggleSelection` and `isRefSelected` so clicks on Handler boxes, Handler-Interface lines, or Component→Handler dashed arrows select the correct record. Functions and function parameters are not on the diagram, so they have no mask entries — they're selected via their list rows.
+**Mask kinds.** `handler`, `hconn`, `hcall`. Wired through `toggleSelection` and `isRefSelected` so clicks on Handler boxes, Handler-Interface lines, or Component→Handler dashed arrows select the correct record. Functions and function parameters are not on the diagram, so they have no mask entries — they're selected via their rows in the tree or the inspector.
 
 **Warning-badge device.** Handlers don't participate. Handlers have no transitions, so there's nothing to cross-check. The existing warning device for Component-Interface-vs-transition-usage is untouched.
 
-**Catalogue layout.** The device catalogue is a five-column grid: Components, Handlers, **Functions**, Interfaces, Messages. The Functions column sits between Handlers and Interfaces — its content is filtered by the single selected Handler (parallel to how Messages is filtered by selected Interfaces). The Functions column is structurally like the Messages column: a `.fns-column` flex wrapper holding a `.list-box`, a resize handle (`#resize-handle-fnparams`), and a `.params-panel` (`#fnparams-panel`). The parameters panel is visible only when exactly one function is selected; hiding is via the same `.hidden` class and display-none CSS that the message-parameter panel uses. Both columns share the `.msgs-column, .fns-column` CSS rule — one place to tune column layout.
+**Where functions live.** A handler's functions are its children in the navigator tree and the rows of its inspector (§13.2), where each is shown as a signature with its parameters inline and expands in place to edit them when selected.
 
 **Selection architecture for the handler→function→fn-parameter chain.** Three sets: `Selection.handlers`, `Selection.functions` (keys `"Handler:FunctionName"`), `Selection.functionParameters` (keys `"Handler:Function:ParamName"`). The chain is enforced at resolution time: `resolveBoundFunction` requires the parent handler to still be in `Selection.handlers`, so stale function keys left by the "plain-click-deselect an already-selected row" path (which bypasses `clearSelectionForContext`) don't leak. `buildFunctionList` performs analogous orphan-cleanup when no single handler is bound, and prefix-prunes within a bound handler when the user switches handlers. Same defensive patterns the message-parameter chain uses, generalized to three levels instead of two.
 
-**Shared parameter-panel renderer.** Both message and function parameter panels go through `renderParamsPanel(panelId, handleId, placeholderId, tableId, tbodyId, addBtnId, owner, selectionSet, clickContext, keyPrefix)`. This is the entire renderer — `buildParamsPanel` and `buildFunctionParamsPanel` are two-line wrappers that resolve their owner and call it. Similarly `openParameterDialog(owner, existing, kind, ownerContext?)` dispatches on `kind === "message" | "function"` for label text and selection key construction; both add / edit flows share the same dialog. CRUD functions are still split per kind (`addParameter` / `addFnParameter`, `editSelected*`, `deleteSelected*`) — the dispatching is thin at the entry points and the shared code lives in the dialog and the renderer.
+**Shared parameter renderer.** Both message and function parameters are rendered by `inspParams(owner, kind, …)` inside the selected row's expansion area. `openParameterDialog(owner, existing, kind, ownerContext?)` dispatches on `kind === "message" | "function"` for label text and selection bookkeeping; `addParameter` / `addFnParameter` are the two add entry points.
 
-**Description panel binding.** `resolveDescriptionTarget()` returns a `{kind, entity, label}` triple. In device view, if exactly one Handler is selected with no Component, the Handler wins; if exactly one Component is selected with no Handler, the Component wins. Functions are *not* bound to the Description panel — their descriptions live inline in the Functions list row (em-dash style), consistent with states, interfaces, and messages. A full Description panel for functions would be over-scoped for single-line developer notes.
+**Description panel binding.** `resolveDescriptionTarget()` follows the inspector's target (§13.2): when a handler is being inspected the Description panel binds to it, when a component is, to the component. Functions are *not* bound to the Description panel — their one-line descriptions are shown under their signature in the handler's inspector, consistent with states, interfaces, and messages.
 
 ### 14.10 Device wrapper and font model
 
@@ -1575,7 +1599,7 @@ The trade-off: malformed `replace_model` calls travel one extra hop before being
 - **Specification export needs unpkg.com on first use.** The `docx` library is lazy-loaded from `https://unpkg.com/docx@8.5.0/build/index.umd.js` the first time the user triggers an export. If unpkg is unreachable, the export fails with an error dialog; subsequent exports in the same session use the cached library without network I/O. Fully offline specification generation would require bundling the ~600KB library into the HTML file, which is a deliberate trade-off declined in favour of keeping the base file small.
 - **Diagrams in the .docx are raster images.** The pinned `docx` 8.5.0 has no SVG support, so the exporter embeds each diagram as a PNG rendered at twice the normal resolution (see §15, "Diagram images"). They stay sharp at normal zoom and in print but are not vector graphics and their text is not searchable; the HTML export, which inlines SVG, has neither limitation. Vector diagrams in the .docx would need a newer major version of the library.
 - **No composite/nested states.** The model is intentionally flat; PlantUML supports composite states but Stadiæ doesn't currently expose them.
-- **No multi-select on the canvas.** Clicks are single-toggle only; multi-select is only available through the side lists and transition table.
+- **No multi-select on the canvas.** Clicks are single-toggle only; multi-select is only available through the navigator tree, the inspector and the transition table.
 - **Automatic layout.** The user can influence arrow direction and length per transition, but the overall layout is decided by PlantUML. Manual drag-positioning of nodes is not supported.
 - **MCP bridge requires a separate Node process.** The optional Claude Desktop integration depends on `bridge.mjs` running locally, which the user installs separately and Claude Desktop spawns over MCP. The editor's WebSocket client is part of the HTML file; the bridge is not. See `bridge_design.md` for the full bridge architecture.
 - **No multi-tab support for the bridge.** The bridge keeps one browser connection at a time — last connection wins. A second tab connecting will cut off the first. Single-user desktop tool, single editor tab.
@@ -1587,7 +1611,7 @@ The trade-off: malformed `replace_model` calls travel one extra hop before being
 
 If you want to:
 
-- **Add a new element type** (e.g. an "end" pseudostate): add a flag to `Selection`, a row to the States list in `buildStateList`, emission logic in `generatePlantUML` (both modes — visible with styling, mask with id assignment), a case in `canAddTransition` if it participates in transitions, a resolution case in `nodeLabelInComponent` (for the spec transition table), a `pruneNodeOrder` case and `noteNodeSelected`/`noteNodeDeselected` calls at the new element's selection sites (if it can participate in transitions — so click-order direction inference works for it too, see §8.7), and a manual section.
+- **Add a new element type** (e.g. an "end" pseudostate): add a flag to `Selection`, a node to the component's States sub-group in `buildNavModel` and a row to the component inspector in `buildInspector`, emission logic in `generatePlantUML` (both modes — visible with styling, mask with id assignment), a case in `canAddTransition` if it participates in transitions, a resolution case in `nodeLabelInComponent` (for the spec transition table), a `pruneNodeOrder` case and `noteNodeSelected`/`noteNodeDeselected` calls at the new element's selection sites (if it can participate in transitions — so click-order direction inference works for it too, see §8.7), and a manual section.
 
 - **Add a new documentation-only per-component field** (like `stateVariables` or `localFunctions`): add the field to `makeEmptyComponent`, a getter/setter to the `Component` proxy (this is the step that was initially missed for `stateVariables` — without a proxy accessor the feature silently writes to a global property instead of the per-component record), to the serializer (only when non-empty to keep files from users who don't use the feature byte-minimal), to the loader (defensive normalisation), and to `snapshot()` via the component object. Build a UI list with `build{Field}List`, wire it into `refresh()`, add CRUD helpers and a dialog matching `openStateVariableDialog` / `openLocalFunctionDialog`, a Selection set + `clearAll` case + `clearSelectionForContext` case, a list-header button group (`+` for add, `✎` for edit, `−` for delete) with enabled-state rules in `refresh()`, per-list `editSelectedField` / `deleteSelectedField` functions, and `canEdit` / `actionEdit` / `actionDelete` branches for the keyboard-shortcut path. For the spec export, add an H2 section in the per-component chapter and a column-width profile if the shape is new.
 

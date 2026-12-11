@@ -23,10 +23,10 @@ Per-component, every component carries two built-in local functions: `initialize
 
 ## Features
 
-- **Multi-component devices.** Model any number of components in a single file. Switch between them with one click; the state machine below the canvas tracks the active component. The Components list shows a chevron on the active row.
-- **Device view.** One click on the `◇ Device` button flips the canvas from a state machine to a component-level diagram showing every component, handler, interface, and their wiring. All list views stay in view — they're shared vocabulary.
+- **Multi-component devices.** Model any number of components in a single file. Switch between them with one click in the navigator tree; the canvas and the transitions table under it track the active component, which is marked with a chevron in the tree.
+- **Device view.** One click on the `◇ Device` button flips the canvas from a state machine to a component-level diagram showing every component, handler, interface, and their wiring. The navigator and inspector stay as they are — they hold the shared vocabulary.
 - **Live rendering.** Every edit instantly re-renders the diagram via PlantUML. The PlantUML engine is built into the file, so rendering needs no server and no internet access.
-- **Five shared catalogues.** Components, Handlers, Functions, Interfaces, Messages — five side-by-side lists at the top of the app. Select a Handler to see its Functions; select an Interface to see its Messages; select a Message or Function to see and edit its Parameters.
+- **Navigator, diagram, inspector.** One searchable tree on the left holds everything in the file — Components (with their states, choice-points, variables, constants and local functions), Handlers (with their functions) and Interfaces (with their messages). The diagram takes the centre. The inspector on the right shows whatever is selected in full: a handler's functions or an interface's messages as signatures with their parameters inline, e.g. `rejectServer(serverId: uint)`, each with its untruncated description; select one to edit its parameters in place.
 - **Click-to-select on the canvas.** States, choice-points, transition arrows, components, handlers, and all wiring lines are clickable directly on the rendered image. Selected elements highlight in red across both views.
 - **Grouped transitions.** Multiple messages can share a single arrow for a cleaner diagram; each message row is individually selectable so you can edit or delete them one by one.
 - **Transition action notes.** Document what each transition does in a free-text Action panel. Actions round-trip in the saved `.json` but stay out of the generated PlantUML to keep the diagram uncluttered.
@@ -69,19 +69,19 @@ When you open Stadiæ you'll see:
 
 - A **menu bar**: File / Component / Device / Help
 - A **toolbar** with Save, Undo/Redo, Copy/Paste, Add Transition, Redirect, Add Connection
-- A **diagram canvas** on the left showing the live render (a state machine in component view, or the device diagram in device view)
-- **Five shared lists** at the top right: Components, Handlers, Functions, Interfaces, Messages
-- A **transition table** and **Action panel** in the bottom right (component view only)
-- A **Description panel** and **Device Specification textarea** toggled to whichever entity is selected
+- A **navigator tree** on the left with a search box: the device, then Components, Handlers and Interfaces with everything they contain. Hover a row (or right-click it) for its `+` add, `✎` edit and `−` delete actions
+- The **diagram canvas** in the centre showing the live render (a state machine in component view, or the device diagram in device view), with the `◇ Device` / component switch in a bar above it
+- A **transition table** and **Action panel** under the diagram (component view only)
+- An **inspector** on the right for whatever is selected: its description, and its functions, messages or states as full-width rows. With nothing selected in device view it shows the **Device Specification**
 
 **A minimal workflow:**
 
 1. Stadiæ opens with a blank single-component file. Click `◇ Device` to flip to device view.
-2. Add a Component (`+` button in the Components list).
-3. Add an Interface, then Messages under it. Give each message its parameters.
+2. Add a Component (`+` on the Components row of the tree).
+3. Add an Interface (`+` on the Interfaces row), then Messages under it (`+` on the interface's row). Select a message in the inspector to give it its parameters.
 4. Optionally add a Handler, and its Functions with parameters.
-5. Wire the Component to the Interface by selecting both and clicking `Connect`.
-6. Double-click a Component (or select it and click `Component ▸`) to drill into its state machine. Add states, choice-points, and transitions as usual.
+5. Wire the Component to the Interface by selecting both and clicking `Add Connection`.
+6. Select a Component and click the `▸` button above the diagram (or `Open ▸` in the inspector) to drill into its state machine. Add states, choice-points, and transitions as usual.
 7. Save as `.json`, or export as `.puml`, `.png`, Markdown, or a full Word specification document.
 
 The **complete manual** is available inside the app under `Help → User Manual` — including the full selection rules, keyboard shortcuts, and a troubleshooting guide.
@@ -113,6 +113,8 @@ The format is forward-compatible within v4: optional fields are only written whe
 | `Ctrl+C` / `Ctrl+V`      | Copy / paste selected states and choice-points |
 | `Delete` / `Backspace`   | Delete selected  |
 | `Enter`                  | Edit selected (when one editable item is selected) |
+| `↑` `↓` `←` `→` in the tree | Move through the navigator tree, expand and collapse |
+| `F2` / `Insert` / `Shift+F10` in the tree | Edit the focused row / add a child to it / open its menu |
 | `Esc`                    | Close dialog, or leave a free-text panel (live preview takes over) |
 | `← → ↑ ↓`                | Change direction (and length) of selected transition |
 
@@ -121,7 +123,7 @@ The format is forward-compatible within v4: optional fields are only written whe
 - **Diagrams are laid out with the browser's fonts**, so an exported `.puml` file rendered by another PlantUML tool can differ by a few pixels from what the canvas shows. The embedded engine outputs SVG; PNG exports are converted from the SVG in the browser.
 - **Specification export needs unpkg.com on first use** to fetch the document-building library (~600KB, cached for the rest of the session).
 - **No composite states** — Stadiæ covers flat state machines with choice-points and history. Nested/composite states are not supported by the current UI.
-- **No multi-select on the canvas.** Clicks are single-toggle only; multi-select is available through the side lists and transition table.
+- **No multi-select on the canvas.** Clicks are single-toggle only; multi-select is available through the navigator tree, the inspector and the transition table.
 
 ## Contributing
 
