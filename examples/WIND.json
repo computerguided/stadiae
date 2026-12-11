@@ -247,7 +247,7 @@
             {
               "interface": "Connection",
               "name": "ConnectReq",
-              "action": "Call `TimerHandler:cancelTimeout`(`advertiseTimerId`).\nSet `serverId` to `ConnectReq:serverId`."
+              "action": "- Call `TimerHandler:cancelTimeout`(`advertiseTimerId`).\n- Set `serverId` to `ConnectReq:serverId`."
             }
           ],
           "connector": "Left",
@@ -260,7 +260,7 @@
             {
               "interface": "Logical",
               "name": "No",
-              "action": "Call `WirelessTransceiver:rejectServer`(`serverId`).\nCall `doAdvertise()`."
+              "action": "- Call `WirelessTransceiver:rejectServer`(`serverId`).\n- Call `doAdvertise()`."
             }
           ],
           "connector": "Right",
@@ -273,7 +273,7 @@
             {
               "interface": "Logical",
               "name": "Yes",
-              "action": "Call `WirelessTransceiver:connectServer`(`serverId`).\nCall `TimerHandler:setTimeout`(`CONNECTION_TIMEOUT`, `connectTimerId`)."
+              "action": "- Call `WirelessTransceiver:connectServer`(`serverId`).\n- Call `TimerHandler:setTimeout`(`CONNECTION_TIMEOUT`, `connectTimerId`)."
             }
           ],
           "connector": "Down",
@@ -338,7 +338,7 @@
             {
               "interface": "Device",
               "name": "ErrorInd",
-              "action": "Call `TimerHandler:cancelTimeout`(`advertiseTimerId`).\nCall `TimerHandler:cancelTimeout`(`connectTimerId`).\nCall `WirelessTransceiver:disable()`."
+              "action": "- Call `TimerHandler:cancelTimeout`(`advertiseTimerId`).\n- Call `TimerHandler:cancelTimeout`(`connectTimerId`).\n- Call `WirelessTransceiver:disable()`."
             }
           ],
           "connector": "Right",
@@ -385,7 +385,7 @@
         {
           "name": "doAdvertise",
           "description": "Send an advertisement packet and (re)start the advertisement-interval timer.",
-          "steps": "Call `WirelessTransceiver:sendAdvertisementPacket()`.\nCall `TimerHandler:setTimeout`(`ADVERTISEMENT`, `advertiseTimerId`)."
+          "steps": "- Call `WirelessTransceiver:sendAdvertisementPacket()`.\n- Call `TimerHandler:setTimeout`(`ADVERTISEMENT`, `advertiseTimerId`)."
         }
       ],
       "constants": [
@@ -624,7 +624,7 @@
               "action": "Call `WirelessTransceiver:sendContentDimensions`(`ReadyInd:width`, `ReadyInd:height`)."
             }
           ],
-          "connector": "Down",
+          "connector": "Right",
           "length": 1
         },
         {
@@ -637,7 +637,7 @@
               "action": "Call `WirelessTransceiver:sendUpdateAccepted()`."
             }
           ],
-          "connector": "Down",
+          "connector": "Right",
           "length": 1
         },
         {
@@ -920,7 +920,7 @@
       "length": 1
     }
   ],
-  "activeComponentIndex": 0,
+  "activeComponentIndex": 2,
   "handlers": [
     {
       "name": "WirelessTransceiver",
@@ -1101,7 +1101,7 @@
     {
       "handler": "PeripheralHandler",
       "interface": "Peripherals",
-      "connector": "Left",
+      "connector": "Right",
       "length": 1
     },
     {
@@ -1133,13 +1133,13 @@
     {
       "component": "ServerConnector",
       "handler": "WirelessTransceiver",
-      "connector": "Left",
+      "connector": "Up",
       "length": 1
     },
     {
       "component": "DeviceStatusController",
       "handler": "PeripheralHandler",
-      "connector": "Left",
+      "connector": "Down",
       "length": 1
     },
     {
