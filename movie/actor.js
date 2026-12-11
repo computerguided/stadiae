@@ -46,6 +46,57 @@ const OVERLAY_JS = `
   window.__ov = { cur, rip, hl, tag, card, key };
 })();`;
 
+
+// in-page locator shared by rect() and pick()
+const FIND_JS = `(function(){
+  const GROUP = { start: 'states', history: 'states', any: 'states', state: 'states', cp: 'cps', var: 'vars', const: 'consts', lfn: 'lfns' };
+  function reveal(id) {
+    const add = x => NavState.expanded.add(x);
+    let m;
+    if ((m = id.match(/^(comp:[^\\/]+)\\/([a-z]+):?/))) { add(m[1]); add(m[1] + '/' + GROUP[m[2]]); }
+    else if ((m = id.match(/^comp:[^\\/]+\\/(states|cps|vars|consts|lfns)$/))) add(id.split('/')[0]);
+    else if ((m = id.match(/^msg:([^:]+):/))) add('iface:' + m[1]);
+    else if ((m = id.match(/^fn:([^:]+):/))) add('handler:' + m[1]);
+    buildNavTree();
+  }
+  function el(spec) {
+    if (spec.startsWith('nav:')) { const id = spec.slice(4); reveal(id); return document.querySelector('#nav-tree .nav-row[data-id="' + id + '"]'); }
+    if (spec.startsWith('insp:')) { const t = spec.slice(5); return [...document.querySelectorAll('#inspector .insp-row')].find(l => l.textContent.includes(t)); }
+    if (spec.startsWith('tr:')) { const t = spec.slice(3); return [...document.querySelectorAll('#trans-tbody tr')].find(l => l.textContent.replace(/\\s+/g, ' ').includes(t)); }
+    if (spec.startsWith('menu:')) return document.querySelector('.menu[data-menu="' + spec.slice(5) + '"]');
+    if (spec.startsWith('item:')) return document.querySelector('.item[data-action="' + spec.slice(5) + '"]');
+    if (spec.startsWith('text:')) { const t = spec.slice(5); return [...document.querySelectorAll('button,.item,label,th,.title,h1,h2,h3,span,div')].filter(l => l.children.length === 0 && l.textContent.trim() === t)[0]; }
+    return document.querySelector(spec);
+  }
+  window.__find = function(spec) {
+    if (spec.startsWith('navgroup:')) {
+      const id = spec.slice(9); reveal(id);
+      const rows = [...document.querySelectorAll('#nav-tree .nav-row')]; const i = rows.findIndex(r => r.dataset.id === id);
+      if (i < 0) return null; let j = i + 1; while (j < rows.length && !rows[j].classList.contains('nav-group')) j++;
+      const rs = rows.slice(i, j).map(r => r.getBoundingClientRect());
+      const l = Math.min(...rs.map(r => r.left)), t = Math.min(...rs.map(r => r.top)), rr = Math.max(...rs.map(r => r.right)), b = Math.max(...rs.map(r => r.bottom));
+      return [l, t, rr - l, b - t];
+    }
+    if (spec.startsWith('inspsec:')) {
+      const t = spec.slice(8); const e = [...document.querySelectorAll('#inspector .insp-section')].find(x => x.querySelector('.insp-section-title').textContent.trim().toLowerCase() === t.toLowerCase());
+      if (!e) return null; // a section below the fold is brought into view first (the inspector scrolls, never the page)
+      const sc = document.getElementById('insp-scroll'); if (sc) sc.scrollTop += e.getBoundingClientRect().top - sc.getBoundingClientRect().top - 6;
+      const r = e.getBoundingClientRect(), bottom = Math.min(r.bottom, window.innerHeight - 8); return [r.left, r.top, r.width, bottom - r.top];
+    }
+    if (spec.startsWith('union:')) {
+      const els = spec.slice(6).split('|').map(q => document.querySelector(q)).filter(Boolean);
+      if (!els.length) return null; const rs = els.map(x => x.getBoundingClientRect());
+      const l = Math.min(...rs.map(r => r.left)), t = Math.min(...rs.map(r => r.top)), rr = Math.max(...rs.map(r => r.right)), b = Math.max(...rs.map(r => r.bottom));
+      return [l, t, rr - l, b - t];
+    }
+    const e = el(spec); if (!e) return null;
+    if (spec.startsWith('nav:')) { const tr = document.getElementById('nav-tree'), rr = e.getBoundingClientRect(), tb = tr.getBoundingClientRect();
+      if (rr.bottom > tb.bottom) tr.scrollTop += rr.bottom - tb.bottom + 4; else if (rr.top < tb.top) tr.scrollTop -= tb.top - rr.top + 4; }
+    const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height];
+  };
+  window.__isSelected = function(spec) { const e = el(spec); return e ? e.classList.contains('selected') : null; };
+})()`;
+
 class Actor {
   constructor(b, outDir) {
     this.b = b; this.out = outDir; this.frames = []; this.t0 = null; this.pos = [960, 560]; this.pending = [];
@@ -63,6 +114,7 @@ class Actor {
     await b.send('Page.navigate', { url });
     await sleep(opts.wait || 5000);
     await b.ev(OVERLAY_JS);
+    await b.ev(FIND_JS);
     return a;
   }
   _frame(p) {
@@ -93,31 +145,13 @@ class Actor {
   sleep(ms) { return sleep(ms); }
 
   // ---- locating things -------------------------------------------------------------------------------------------
-  // 'css selector', or 'row:list-id:text' for a list row, or 'tr:text' for a row of the transitions table,
-  // or 'menu:file' / 'item:export-spec' for the menu bar, or {x,y,w,h} for a fixed rectangle.
+  // 'css selector', or 'nav:ID' for a row of the navigator tree (ancestors are opened first), 'navgroup:ID' for a tree group
+  // with everything under it, 'insp:text' for a row of the inspector, 'inspsec:Title' for an inspector section,
+  // 'tr:text' for a row of the transitions table, or 'menu:file' / 'item:export-spec' for the menu bar,
+  // or {x,y,w,h} for a fixed rectangle.
   async rect(spec) {
     if (typeof spec === 'object') return [spec.x, spec.y, spec.w, spec.h];
-    const js = `(function(spec){
-      let e;
-      if (spec.startsWith('row:')) { const [, id, ...t] = spec.split(':'); const text = t.join(':');
-        e = [...document.querySelectorAll('#' + id + ' li')].find(l => l.textContent.includes(text)); }
-      else if (spec.startsWith('tr:')) { const text = spec.slice(3); e = [...document.querySelectorAll('#trans-tbody tr')].find(l => l.textContent.replace(/\\s+/g,' ').includes(text)); }
-      else if (spec.startsWith('box:')) { const u = document.getElementById(spec.slice(4)); e = u && u.closest('.list-box'); }
-      else if (spec.startsWith('union:')) { const els = spec.slice(6).split('|').map(q => document.querySelector(q)).filter(Boolean);
-        if (!els.length) return null; const rs = els.map(x => x.getBoundingClientRect());
-        const l = Math.min(...rs.map(r => r.left)), t = Math.min(...rs.map(r => r.top)), rr = Math.max(...rs.map(r => r.right)), b = Math.max(...rs.map(r => r.bottom));
-        return [l, t, rr - l, b - t]; }
-      else if (spec.startsWith('menu:')) e = document.querySelector('.menu[data-menu="' + spec.slice(5) + '"]');
-      else if (spec.startsWith('item:')) e = document.querySelector('.item[data-action="' + spec.slice(5) + '"]');
-      else if (spec.startsWith('text:')) { const text = spec.slice(5); e = [...document.querySelectorAll('button,.item,label,th,.title,h1,h2,h3,span,div')].filter(l => l.children.length === 0 && l.textContent.trim() === text)[0]; }
-      else e = document.querySelector(spec);
-      if (!e) return null;
-      const r = e.getBoundingClientRect();
-      if (spec.startsWith('row:')) { const bx = e.closest('.list-box'); if (bx) { const b = bx.getBoundingClientRect();    // a long row runs out of its box: aim at the visible part
-        const l = Math.max(r.left, b.left), rt = Math.min(r.right, b.right - 14); return [l, r.top, rt - l, r.height]; } }
-      return [r.left, r.top, r.width, r.height];
-    })(${JSON.stringify(spec)})`;
-    const r = await this.b.ev(js);
+    const r = await this.b.ev(`__find(${JSON.stringify(spec)})`);
     if (!r) throw new Error('not found: ' + JSON.stringify(spec));
     return r;
   }
@@ -196,15 +230,17 @@ class Actor {
     if (opts.ctrl) { await sleep(250); await this.b.ev(`__ov.key.classList.remove('on')`); this.log({ k: 'key', on: false }); }
     await sleep(opts.after ?? 350);
   }
-  // click a list row only if it is not selected yet (selection toggles)
+  // click a row only if it is not selected yet (selection toggles)
   async pick(spec, opts = {}) {
-    const sel = await this.b.ev(`(function(spec){
-      let e; if (spec.startsWith('row:')) { const [, id, ...t] = spec.split(':'); const text = t.join(':');
-        e = [...document.querySelectorAll('#' + id + ' li')].find(l => l.textContent.includes(text)); }
-      else if (spec.startsWith('tr:')) { const text = spec.slice(3); e = [...document.querySelectorAll('#trans-tbody tr')].find(l => l.textContent.replace(/\\s+/g,' ').includes(text)); }
-      return e ? e.classList.contains('selected') : null; })(${JSON.stringify(spec)})`);
+    const sel = await this.b.ev(`__isSelected(${JSON.stringify(spec)})`);
     if (sel === true) { await this.moveTo(...(await this.center(spec)), opts.ms); return; }
     await this.click(spec, opts);
+  }
+  // hover a row of the tree (its buttons show on hover), then click one of them
+  async navBtn(id, title, opts = {}) {
+    await this.moveTo(...(await this.center('nav:' + id, 0.45)), opts.ms);
+    await this.sleep(200);
+    await this.click(`#nav-tree .nav-row[data-id="${id}"] .row-btn[title="${title}"]`, opts);
   }
   // click on empty canvas, then make sure nothing is selected (the click does it in most views)
   async clearSelection() {

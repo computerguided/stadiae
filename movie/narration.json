@@ -31,9 +31,9 @@
       "steps": [
         "Now let's put that into practice, and build a small device from scratch: a coffee machine.",
         "A new file opens with one empty component. Along the top are the menus and the toolbar.",
-        "On the left is the canvas. The diagram is drawn there, and it is updated live with every change.",
-        "On the right are five lists: components, handlers, functions, interfaces, and messages. Together they are the vocabulary of your device.",
-        "Below them is everything about the selected component: its states, its variables, and the transitions between states."
+        "In the middle is the diagram. It is drawn there, and it is updated live with every change.",
+        "On the left is the navigator: one tree with everything in the file. The components, the handlers with their functions, and the interfaces with their messages. Together they are the vocabulary of your device.",
+        "On the right is the inspector. It shows whatever you select, in full: a component's states, variables and constants, or an interface's messages with their parameters. Below the diagram are the transitions."
       ]
     },
     {

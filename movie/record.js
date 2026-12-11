@@ -22,15 +22,14 @@ const durOf = id => parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_en
 const R = {
   top: { x: 0, y: 0, w: 1920, h: 96 },
   canvas: '#canvas-panel',
-  lists: '.device-grid',
-  comps: 'box:list-comps',
-  handlers: 'box:list-handlers',
-  functions: 'box:list-fns',
-  interfaces: 'box:list-ifaces',
-  messages: 'box:list-msgs',
-  detail: 'union:#lists-grid|#trans-action-row',
-  states: 'box:list-states',
-  vars: 'box:list-vars',
+  nav: '#nav-panel',
+  insp: '#inspector',
+  comps: 'navgroup:g:components',
+  handlers: 'navgroup:g:handlers',
+  interfaces: 'navgroup:g:interfaces',
+  dock: '#trans-action-row',
+  states: 'inspsec:States',
+  vars: 'inspsec:State variables',
   trans: '.trans-panel',
   action: '#action-panel',
 };
@@ -83,8 +82,9 @@ const zoomD = async (a, label, mw = 540, mh = 310) => {
 };
 const check = async (a, what, js) => { const v = await a.b.ev(js); if (!v) throw new Error('check failed: ' + what); };
 
-async function addDialog(a, btn, text, extra = null) {
-  await a.click(btn);
+// click a + button of a tree row, fill in the name, confirm
+async function addDialog(a, id, title, text, extra = null) {
+  await a.navBtn(id, title);
   await a.type(text, 16);
   if (extra) await extra();
   await a.click('#ok', { after: 450 });
@@ -102,7 +102,7 @@ const STEPS = {
     await until(3.2);
     await a.highlight(R.canvas, 'The device: components, handlers, interfaces', 'right');
     await until(7.2);
-    await a.highlight(R.lists, 'Shared vocabulary: components, handlers, interfaces, messages', 'below');
+    await a.highlight(R.nav, 'Shared vocabulary: components, handlers, interfaces', 'right');
     await until(10.2);
     await a.highlightOff();
   },
@@ -122,7 +122,7 @@ const STEPS = {
     await a.highlight(R.canvas, 'Device level: what the device is made of', 'right');
     await until(4.4);
     await a.highlightOff();
-    await a.pick('row:list-comps:Server Connector', { after: 400 });
+    await a.pick('nav:comp:ServerConnector', { after: 400 });
     await a.click('#btn-enter-component', { after: 900 });
     await a.highlight(R.canvas, 'Component level: how a part behaves', 'right');
     await until(9.9);
@@ -130,7 +130,7 @@ const STEPS = {
   },
   async c02_02(a, until) {
     await a.click('#btn-device', { after: 700 });
-    await a.highlight(R.comps, 'Functional components', 'below');
+    await a.highlight(R.comps, 'Functional components', 'right');
     await until(6.6);
     await a.highlight(R.canvas, 'No direct calls. No shared variables.', 'right');
     await until(11.8);
@@ -139,18 +139,18 @@ const STEPS = {
     await a.highlightOff();
   },
   async c02_03(a, until) {
-    await a.pick('row:list-ifaces:Connection', { after: 400 });
-    await a.highlight(R.interfaces, 'Interface: a named group of messages', 'below');
+    await a.pick('nav:iface:Connection', { after: 400 });
+    await a.highlight(R.interfaces, 'Interface: a named group of messages', 'right');
     await until(5.6);
-    await a.highlight(R.messages, 'Messages, with typed parameters', 'below');
+    await a.highlight(R.insp, 'Messages, with typed parameters', 'left');
     await until(11.1);
     await a.highlightOff();
   },
   async c02_04(a, until) {
-    await a.highlight(R.handlers, 'Handlers: the edge of the device', 'below');
+    await a.highlight(R.handlers, 'Handlers: the edge of the device', 'right');
     await until(10.2);
-    await a.pick('row:list-handlers:Wireless Transceiver', { after: 400 });
-    await a.highlight(R.functions, 'Functions a component can call', 'below');
+    await a.pick('nav:handler:WirelessTransceiver', { after: 400 });
+    await a.highlight(R.insp, 'Functions a component can call', 'left');
     await until(21.7);
     await a.highlightOff();
   },
@@ -162,19 +162,19 @@ const STEPS = {
     await a.card('', false);
     await a.sleep(800);
     await a.clearSelection();
-    await a.pick('row:list-comps:Server Connector', { after: 400 });
+    await a.pick('nav:comp:ServerConnector', { after: 400 });
     await a.click('#btn-enter-component', { after: 900 });
     await a.highlight(R.canvas, 'A state machine', 'right');
     await until(7.6);
-    await a.highlight(R.trans, 'Transition: message, action, next state', 'above');
+    await a.highlight(R.dock, 'Transition: message, action, next state', 'above');
     await until(13.0);
-    await a.highlight(R.states, 'Start dot, history, any state', 'above');
+    await a.highlight(R.states, 'Start dot, history, any state', 'left');
     await until(19.8);
     await a.highlightOff();
   },
   async c02_07(a, until) {
     await a.click('#btn-device', { after: 700 });
-    await a.highlight(R.lists, 'First-class concepts, not drawings', 'below');
+    await a.highlight(R.nav, 'First-class concepts, not drawings', 'right');
     await until(8.2);
     await a.highlightOff();
     await a.card(FCM, true);
@@ -197,29 +197,29 @@ const STEPS = {
     await a.highlightOff();
   },
   async c03_02(a, until) {
-    await a.highlight(R.canvas, 'Canvas: the diagram, live', 'right');
+    await a.highlight(R.canvas, 'The diagram, live', 'right');
     await until(6.0);
     await a.highlightOff();
   },
   async c03_03(a, until) {
-    await a.highlight(R.lists, 'Five lists', 'below');
+    await a.highlight(R.nav, 'The navigator: everything in the file', 'right');
     await until(3.0);
-    for (const [k, lab, t] of [['comps', 'Components', 3.0], ['handlers', 'Handlers', 4.3], ['functions', 'Functions', 5.3], ['interfaces', 'Interfaces', 6.5], ['messages', 'Messages', 7.7]]) {
+    for (const [k, lab, t] of [['comps', 'Components', 5.0], ['handlers', 'Handlers', 6.6], ['interfaces', 'Interfaces', 8.8]]) {
       await until(t);
-      await a.highlight(R[k], lab, 'below');
+      await a.highlight(R[k], lab, 'right');
     }
-    await until(9.6);
+    await until(11.4);
     await a.highlightOff();
   },
   async c03_04(a, until) {
-    await a.highlight(R.detail, 'The selected component', 'left');
-    await until(3.2);
-    await a.highlight(R.states, 'States', 'above');
-    await until(4.8);
-    await a.highlight(R.vars, 'Variables', 'above');
-    await until(5.9);
-    await a.highlight(R.trans, 'Transitions', 'above');
+    await a.highlight(R.insp, 'The inspector: the selected item, in full', 'left');
+    await until(5.6);
+    await a.highlight(R.states, 'States', 'left');
     await until(7.4);
+    await a.highlight(R.vars, 'Variables', 'left');
+    await until(11.9);
+    await a.highlight(R.dock, 'Transitions', 'above');
+    await until(13.5);
     await a.highlightOff();
   },
 
@@ -228,54 +228,54 @@ const STEPS = {
     await a.click('#btn-device', { after: 600 });
   },
   async c04_01(a, until) {
-    await a.pick('row:list-comps:Component Name');
-    await a.click('#btn-edit-comp');
+    await a.pick('nav:comp:Component_Name');
+    await a.click('.insp-btn[title="Edit component"]');
     await a.type('Brewer', 12);
     await a.clear('#cm-dn');
     await a.click('#ok', { after: 600 });
   },
   async c04_02(a, until) {
-    await addDialog(a, '#btn-add-iface', 'User');
-    await addDialog(a, '#btn-add-msg', 'Start');
-    await addDialog(a, '#btn-add-msg', 'Cancel');
+    await addDialog(a, 'g:interfaces', 'Add interface', 'User');
+    await addDialog(a, 'iface:User', 'Add message', 'Start');
+    await addDialog(a, 'iface:User', 'Add message', 'Cancel');
   },
   async c04_03(a, until) {
-    await a.pick('row:list-msgs:User:Start');
-    await a.click('#btn-add-param');
+    await a.pick('nav:msg:User:Start');
+    await a.click('#inspector .insp-expand .insp-add');
     await a.type('cups', 12);
     await a.click('#param-type');
     await a.type('Integer', 12);
     await a.click('#ok', { after: 600 });
-    await a.highlight('#params-list', 'Parameters of Start', 'left');
+    await a.highlight('#inspector .insp-expand', 'Parameters of Start', 'left');
     await until(5.0);
     await a.highlightOff();
   },
   async c04_04(a, until) {
-    await addDialog(a, '#btn-add-handler', 'Heater');
-    await a.pick('row:list-handlers:Heater');
-    await addDialog(a, '#btn-add-fn', 'heatOn');
-    await addDialog(a, '#btn-add-fn', 'heatOff');
+    await addDialog(a, 'g:handlers', 'Add handler', 'Heater');
+    await a.pick('nav:handler:Heater');
+    await addDialog(a, 'handler:Heater', 'Add function', 'heatOn');
+    await addDialog(a, 'handler:Heater', 'Add function', 'heatOff');
   },
   async c04_05(a, until) {
     await clearSel(a);
-    await a.pick('row:list-comps:Brewer');
-    await a.pick('row:list-ifaces:User');
+    await a.pick('nav:comp:Brewer');
+    await a.pick('nav:iface:User');
     await a.click('#btn-add-conn', { after: 700 });
     await check(a, 'Brewer-User', `Model.connections.some(c=>c.component==='Brewer'&&c.interface==='User')`);
   },
   async c04_06(a, until) {
     await clearSel(a);
-    await a.pick('row:list-ifaces:Timer');
-    await a.highlight(R.interfaces, 'Built in: no wiring needed', 'below');
+    await a.pick('nav:iface:Timer');
+    await a.highlight('nav:iface:Timer', 'Built in: no wiring needed', 'right');
     await until(3.0);
-    await a.highlight(R.messages, 'One message: Timeout', 'below');
+    await a.highlight(R.insp, 'One message: Timeout', 'left');
     await until(6.0);
     await a.highlightOff();
   },
   async c04_07(a, until) {
     await clearSel(a);
-    await a.pick('row:list-comps:Brewer');
-    await a.pick('row:list-handlers:Heater', { ctrl: true });
+    await a.pick('nav:comp:Brewer');
+    await a.pick('nav:handler:Heater', { ctrl: true });
     await a.click('#btn-add-conn', { after: 800 });
     await check(a, 'Brewer-Heater', `Model.handlerCalls.some(c=>c.component==='Brewer'&&c.handler==='Heater')`);
     await clearSel(a);
@@ -283,37 +283,34 @@ const STEPS = {
 
   // ---- 5 the behaviour ---------------------------------------------------------------------------------------
   async c05_00(a, until) {
-    await a.pick('row:list-comps:Brewer');
+    await a.pick('nav:comp:Brewer');
     await a.click('#btn-enter-component', { after: 800 });
   },
   async c05_01(a, until) {
-    await addDialog(a, '#btn-add-state', 'Idle');
-    await addDialog(a, '#btn-add-state', 'Brewing');
+    await addDialog(a, 'comp:Brewer/states', 'Add state', 'Idle');
+    await addDialog(a, 'comp:Brewer/states', 'Add state', 'Brewing');
   },
   async c05_02(a, until) {
     await clearSel(a);
-    await a.pick('row:list-states:START');
-    await a.pick('row:list-states:Idle', { ctrl: true });
+    await a.pick('nav:comp:Brewer/start:');
+    await a.pick('nav:comp:Brewer/state:Idle', { ctrl: true });
     await a.click('#btn-add-trans', { after: 800 });
     await check(a, 'START->Idle', `Component.transitions.some(t=>t.source==='START'&&t.target==='Idle')`);
   },
   async c05_03(a, until) {
     await clearSel(a);
-    await a.pick('row:list-states:Idle');
-    await a.pick('row:list-states:Brewing', { ctrl: true });
-    await a.pick('row:list-ifaces:User');
-    await a.pick('row:list-msgs:User:Start');
+    await a.pick('nav:comp:Brewer/state:Idle');
+    await a.pick('nav:comp:Brewer/state:Brewing', { ctrl: true });
+    await a.pick('nav:msg:User:Start');
     await a.click('#btn-add-trans', { after: 900 });
     await check(a, 'Idle->Brewing', `Component.transitions.some(t=>t.source==='Idle'&&t.target==='Brewing')`);
   },
   async c05_04(a, until) {
     await clearSel(a);
-    await a.pick('row:list-states:Brewing');
-    await a.pick('row:list-states:Idle', { ctrl: true });
-    await a.pick('row:list-ifaces:User');
-    await a.pick('row:list-msgs:User:Cancel');
-    await a.pick('row:list-ifaces:Timer', { ctrl: true });
-    await a.pick('row:list-msgs:Timer:Timeout', { ctrl: true });
+    await a.pick('nav:comp:Brewer/state:Brewing');
+    await a.pick('nav:comp:Brewer/state:Idle', { ctrl: true });
+    await a.pick('nav:msg:User:Cancel');
+    await a.pick('nav:msg:Timer:Timeout', { ctrl: true });
     await a.click('#btn-add-trans', { after: 900 });
     await check(a, 'Brewing->Idle', `Component.transitions.some(t=>t.source==='Brewing'&&t.target==='Idle'&&t.messages.length===2)`);
   },
@@ -456,11 +453,6 @@ const LEAD = 0.25, GAP = 0.45, CHAPTER_GAP = 1.1;
   for (const s of ids) if (!STEPS[s.id]) throw new Error('no function for ' + s.id);
 
   const a = await Actor.start(APP, path.join(BUILD, 'frames'));
-  // give the five lists more room, as a user would: drag the splitter under them down (the message list shares its box with the parameters)
-  { const [x, y] = await a.center('#resize-handle-device'); await a.b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 });
-    await a.b.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-    for (let i = 1; i <= 8; i++) await a.b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: y + i * 14, button: 'left', buttons: 1 });
-    await a.b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y: y + 112, button: 'left', buttons: 0, clickCount: 1 }); a.pos = [x, y + 112]; }
   // the diagrams are small in a big canvas: show them as large as the canvas allows (a viewing aid for the film; the click mapping uses the picture's size on screen)
   if (FIT) await a.b.ev(`(function(){const p=document.getElementById('canvas-panel');
     const fit=img=>{const nw=img.naturalWidth,nh=img.naturalHeight;if(!nw)return;const r=p.getBoundingClientRect();

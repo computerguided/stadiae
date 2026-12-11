@@ -2,41 +2,41 @@ c01_00 actions 4.2s speech 5.1s
 c01_01 actions 10.3s speech 10.7s 
 c01_02 actions 6.3s speech 6.3s 
 c02_00 actions 14.3s speech 14.3s 
-c02_01 actions 10.0s speech 9.7s (actions longer by 0.0s)
-c02_02 actions 16.1s speech 15.8s (actions longer by 0.1s)
-c02_03 actions 11.2s speech 10.9s 
-c02_04 actions 21.8s speech 21.5s (actions longer by 0.1s)
+c02_01 actions 10.0s speech 9.7s 
+c02_02 actions 16.0s speech 15.8s 
+c02_03 actions 11.1s speech 10.9s 
+c02_04 actions 21.7s speech 21.5s 
 c02_05 actions 15.0s speech 14.8s 
-c02_06 actions 20.0s speech 19.6s (actions longer by 0.2s)
+c02_06 actions 20.0s speech 19.6s (actions longer by 0.1s)
 c02_07 actions 14.7s speech 14.5s 
-c03_00 actions 7.3s speech 5.4s (actions longer by 1.7s)
-c03_01 actions 5.5s speech 5.9s 
-c03_02 actions 6.0s speech 6.4s 
-c03_03 actions 9.7s speech 10.1s 
-c03_04 actions 7.4s speech 7.7s 
-c04_00 actions 2.4s speech 4.4s 
-c04_01 actions 7.8s speech 5.6s (actions longer by 1.9s)
-c04_02 actions 14.7s speech 8.2s (actions longer by 6.2s)
-c04_03 actions 8.2s speech 5.4s (actions longer by 2.6s)
-c04_04 actions 16.3s speech 10.1s (actions longer by 5.9s)
-c04_05 actions 8.8s speech 6.1s (actions longer by 2.4s)
+c03_00 actions 6.9s speech 5.4s (actions longer by 1.3s)
+c03_01 actions 5.4s speech 5.9s 
+c03_02 actions 6.0s speech 6.1s 
+c03_03 actions 11.4s speech 12.7s 
+c03_04 actions 13.6s speech 13.6s 
+c04_00 actions 2.3s speech 4.4s 
+c04_01 actions 8.1s speech 5.6s (actions longer by 2.2s)
+c04_02 actions 16.6s speech 8.2s (actions longer by 8.2s)
+c04_03 actions 9.9s speech 5.4s (actions longer by 4.2s)
+c04_04 actions 18.6s speech 10.1s (actions longer by 8.3s)
+c04_05 actions 8.0s speech 6.1s (actions longer by 1.6s)
 c04_06 actions 6.1s speech 7.0s 
-c04_07 actions 9.7s speech 6.3s (actions longer by 3.1s)
-c05_00 actions 3.8s speech 4.4s 
-c05_01 actions 7.8s speech 3.4s (actions longer by 4.2s)
-c05_02 actions 9.1s speech 6.6s (actions longer by 2.2s)
-c05_03 actions 12.3s speech 7.6s (actions longer by 4.5s)
-c05_04 actions 17.9s speech 8.4s (actions longer by 9.2s)
-c05_05 actions 13.2s speech 7.9s (actions longer by 5.0s)
-c06_00 actions 13.1s speech 12.9s 
-c06_01 actions 4.7s speech 6.8s 
+c04_07 actions 10.0s speech 6.3s (actions longer by 3.4s)
+c05_00 actions 4.2s speech 4.4s 
+c05_01 actions 11.4s speech 3.4s (actions longer by 7.8s)
+c05_02 actions 7.8s speech 6.6s (actions longer by 0.9s)
+c05_03 actions 10.0s speech 7.6s (actions longer by 2.2s)
+c05_04 actions 11.7s speech 8.4s (actions longer by 3.1s)
+c05_05 actions 12.5s speech 7.9s (actions longer by 4.3s)
+c06_00 actions 13.2s speech 12.9s 
+c06_01 actions 4.8s speech 6.8s 
 c06_02 actions 8.2s speech 9.4s 
-c06_03 actions 11.6s speech 11.4s 
+c06_03 actions 11.7s speech 11.4s (actions longer by 0.0s)
 c06_04 actions 16.3s speech 16.1s 
 c07_00 actions 6.7s speech 9.1s 
 c07_01 actions 11.2s speech 11.7s 
-c07_02 actions 7.6s speech 8.4s 
-c07_03 actions 10.5s speech 9.9s (actions longer by 0.4s)
+c07_02 actions 7.7s speech 8.4s 
+c07_03 actions 11.2s speech 9.9s (actions longer by 1.1s)
 c08_00 actions 7.4s speech 8.2s 
 c08_01 actions 6.0s speech 6.0s 
-total 474.8s frames 0 page errors none selection fixups 12
+total 482.2s frames 0 page errors none selection fixups 0
